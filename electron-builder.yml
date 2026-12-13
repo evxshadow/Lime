@@ -1,0 +1,25 @@
+appId: com.evxshadow.lime
+productName: Lime
+directories:
+  output: release
+files:
+  - dist/**/*
+  - workers/**/*
+  - resources/**/*
+  - package.json
+asarUnpack:
+  - "**/koffi/**"
+  - "**/uiohook-napi/**"
+  - "workers/**"
+  - "resources/**"
+win:
+  target:
+    - nsis
+    - dir
+  icon: resources/lime.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Lime

@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --lime-bg: #f6f8f5;
+    --lime-surface: #ffffff;
+    --lime-surface-2: #edf2eb;
+    --lime-border: #d8e1d5;
+    --lime-text: #141a15;
+    --lime-muted: #566358;
+    --lime-accent: #65a30d;
+    --lime-accent-bright: #84cc16;
+  }
+
+  .dark {
+    --lime-bg: #0c0f0d;
+    --lime-surface: #131815;
+    --lime-surface-2: #1a211d;
+    --lime-border: #26312a;
+    --lime-text: #edf3ee;
+    --lime-muted: #8b9c8f;
+    --lime-accent: #84cc16;
+    --lime-accent-bright: #a3e635;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Segoe UI Variable', 'Segoe UI', Inter, system-ui, sans-serif;
+  }
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(132, 204, 22, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(132, 204, 22, 0.42);
+}
+
+/* Clean Markdown prose */
+.lime-prose h1 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 0.6rem;
+}
+.lime-prose h2 {
+  font-size: 1.08rem;
+  font-weight: 650;
+  margin-top: 1.15rem;
+  margin-bottom: 0.45rem;
+  color: var(--lime-accent);
+}
+.lime-prose h3 {
+  font-size: 0.96rem;
+  font-weight: 600;
+  margin-top: 0.85rem;
+  margin-bottom: 0.3rem;
+}
+.lime-prose p {
+  margin-bottom: 0.55rem;
+  line-height: 1.58;
+}
+.lime-prose ul,
+.lime-prose ol {
+  margin-left: 1.25rem;
+  margin-bottom: 0.65rem;
+  list-style-type: disc;
+}
+.lime-prose li {
+  margin-bottom: 0.28rem;
+  line-height: 1.5;
+}
+.lime-prose code {
+  font-family: Consolas, 'Cascadia Code', monospace;
+  font-size: 0.86em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+  background: rgba(132, 204, 22, 0.12);
+}
+.lime-prose pre {
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.32);
+  margin-bottom: 0.75rem;
+}
+.lime-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+.lime-prose blockquote {
+  border-left: 3px solid var(--lime-accent);
+  padding-left: 0.75rem;
+  margin: 0.6rem 0;
+  opacity: 0.9;
+}

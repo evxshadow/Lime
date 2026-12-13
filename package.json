@@ -1,0 +1,48 @@
+{
+  "name": "lime",
+  "version": "1.0.0",
+  "description": "Lime — 100% Local Voice AI, Meeting Recorder, Agent Chats & WhatsApp Bridge for Windows",
+  "main": "dist/main/index.js",
+  "author": "evxshadow",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"tsc -p tsconfig.electron.json --watch\" \"wait-on http://127.0.0.1:5178 dist/main/index.js && electron .\"",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:electron && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run",
+    "pack:dir": "npm run build && electron-builder --win --dir",
+    "pack:installer": "npm run build && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "docx": "^9.5.1",
+    "koffi": "^2.10.0",
+    "lucide-react": "^0.511.0",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "uiohook-napi": "^1.5.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^22.15.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "electron": "^35.2.1",
+    "electron-builder": "^26.0.12",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.4",
+    "vitest": "^3.1.2",
+    "wait-on": "^8.0.3"
+  }
+}
