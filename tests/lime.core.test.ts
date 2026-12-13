@@ -1,11 +1,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('electron', () => ({
+  BrowserWindow: class {},
+  screen: {},
+}));
+
 import { LimeStore, normalizePhoneE164 } from '../src/main/db/store';
 import { ArtifactsService } from '../src/main/services/artifactsService';
 import { exportMarkdownToDocx } from '../src/main/services/docxExporter';
-import { parseHotkey } from '../src/main/services/hotkeyService';
+import { shouldSuppressToast } from '../src/main/services/floatingWindow';
+import { parseHotkey, shouldLatchOnRelease } from '../src/main/services/hotkeyService';
 import { parseMicRegistryOutput } from '../src/main/services/meetingDetector';
 import { buildWavHeader, MeetingRecorder } from '../src/main/services/meetingRecorder';
 import { evaluateWhatsAppPolicy, jidToPhoneE164 } from '../src/main/services/whatsappService';
@@ -36,11 +43,21 @@ describe('LimeStore (SQLite)', () => {
       const defaults = store.getSettings();
       expect(defaults.gpuUnloadMode).toBe('immediate');
       expect(defaults.whatsappPolicyMode).toBe('self_only');
+      expect(defaults.askIncludeScreen).toBe(false);
+      expect(defaults.dictationLanguage).toBe('en');
+      expect(defaults.useGlossaryInDictation).toBe(false);
+      expect(defaults.visionModel).toBe('qwen2.5vl:7b');
+      expect(defaults.theme).toBe('light');
 
       const customArtifacts = path.join(dir, 'CustomArtifacts');
-      const updated = store.updateSettings({ artifactsDir: customArtifacts, dictateHotkey: 'Ctrl+Space' });
+      const updated = store.updateSettings({
+        artifactsDir: customArtifacts,
+        dictateHotkey: 'F13',
+        askIncludeScreen: true,
+      });
       expect(updated.artifactsDir).toBe(customArtifacts);
-      expect(updated.dictateHotkey).toBe('Ctrl+Space');
+      expect(updated.dictateHotkey).toBe('F13');
+      expect(updated.askIncludeScreen).toBe(true);
 
       const dic = store.addDictation({
         mode: 'ask',
@@ -270,7 +287,7 @@ describe('Artifacts, Docx Exporter & Hotkey Parser', () => {
     expect(bytes.toString('ascii', 0, 2)).toBe('PK'); // ZIP/OOXML magic header
   });
 
-  it('parses standalone and combo hotkeys', () => {
+  it('parses standalone, combo, F13-F24, and raw Key# hotkeys', () => {
     const ralt = parseHotkey('RightAlt');
     expect(ralt.isStandaloneModifier).toBe(true);
     expect(ralt.keycodes).toHaveLength(1);
@@ -280,5 +297,32 @@ describe('Artifacts, Docx Exporter & Hotkey Parser', () => {
     expect(combo.shift).toBe(true);
     expect(combo.alt).toBe(false);
     expect(combo.keycodes).toHaveLength(1);
+
+    const f13 = parseHotkey('F13');
+    expect(f13.isStandaloneModifier).toBe(false);
+    expect(f13.keycodes).toEqual([91]);
+
+    const f16 = parseHotkey('F16');
+    expect(f16.keycodes).toEqual([99]);
+
+    const ctrlF14 = parseHotkey('Ctrl+F14');
+    expect(ctrlF14.ctrl).toBe(true);
+    expect(ctrlF14.keycodes).toEqual([92]);
+
+    const rawKey = parseHotkey('Key#91');
+    expect(rawKey.keycodes).toEqual([91]);
+  });
+
+  it('latches short tap/macro pulses in hold mode and stops long holds', () => {
+    expect(shouldLatchOnRelease('hold', 80)).toBe(true);
+    expect(shouldLatchOnRelease('hold', 259)).toBe(true);
+    expect(shouldLatchOnRelease('hold', 500)).toBe(false);
+    expect(shouldLatchOnRelease('toggle', 80)).toBe(false);
+  });
+
+  it('allows forced meeting-stop toast to override meeting_recording pill', () => {
+    expect(shouldSuppressToast('meeting_recording', false)).toBe(true);
+    expect(shouldSuppressToast('meeting_recording', true)).toBe(false);
+    expect(shouldSuppressToast('hidden', false)).toBe(false);
   });
 });

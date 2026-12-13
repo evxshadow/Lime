@@ -24,6 +24,7 @@ const api: LimeApi = {
 
   // Dictation & Voice AI
   startManualCapture: (mode) => ipcRenderer.invoke('voice:startManual', mode),
+  cancelVoiceCapture: () => ipcRenderer.invoke('voice:cancel'),
   submitVoiceAudio: (payload) => ipcRenderer.invoke('voice:submitAudio', payload),
   listDictations: (limit) => ipcRenderer.invoke('voice:listDictations', limit),
   pasteText: (text) => ipcRenderer.invoke('paste:text', text),
@@ -31,12 +32,20 @@ const api: LimeApi = {
   onCaptureTrigger: (cb) => subscribe('voice:capture-trigger', cb),
   onDictationAdded: (cb) => subscribe('voice:dictation-added', cb),
 
+  // Hotkey Recorder
+  startHotkeyRecord: () => ipcRenderer.invoke('hotkey:record-start'),
+  cancelHotkeyRecord: () => ipcRenderer.invoke('hotkey:record-cancel'),
+
   // Floating Widget
   reportAudioLevel: (level, micLevel, systemLevel) =>
     ipcRenderer.send('widget:audio-level', level, micLevel, systemLevel),
   widgetAction: (action) => ipcRenderer.invoke('widget:action', action),
+  widgetSetInteractive: (interactive) => ipcRenderer.send('widget:interactive', interactive),
   widgetSetHitRect: (rect) => ipcRenderer.send('widget:hit-rect', rect),
   onWidgetState: (cb) => subscribe('widget:state', cb),
+  onWidgetAudioLevel: (cb) => subscribe('widget:level', cb),
+  onWidgetElapsed: (cb) => subscribe('widget:elapsed', cb),
+  onWidgetClickFallback: (cb) => subscribe('widget:click-fallback', cb),
 
   // Meetings
   prepareMeetingAudioCapture: () => ipcRenderer.invoke('meeting:prepareAudio'),

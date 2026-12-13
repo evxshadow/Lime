@@ -32,27 +32,48 @@ export interface LimeApi {
 
   // Dictation & Voice AI (Zero-VRAM Capture -> On-Demand GPU -> Auto-Unload)
   startManualCapture(mode: 'dictate' | 'ask'): Promise<{ captureId: string; snapshot: ActiveWindowSnapshot }>;
+  cancelVoiceCapture(): Promise<void>;
   submitVoiceAudio(payload: {
     captureId: string;
     mode: 'dictate' | 'ask';
     pcm16: ArrayBuffer;
     sampleRate: number;
     durationMs: number;
-  }): Promise<DictationRecord>;
+  }): Promise<DictationRecord | null>;
   listDictations(limit?: number): Promise<DictationRecord[]>;
   pasteText(text: string): Promise<boolean>;
   copyText(text: string): Promise<void>;
-  onCaptureTrigger(cb: (ev: { action: 'start' | 'stop'; mode: 'dictate' | 'ask'; captureId: string; snapshot?: ActiveWindowSnapshot }) => void): () => void;
+  onCaptureTrigger(
+    cb: (ev: { action: 'start' | 'stop' | 'cancel'; mode: 'dictate' | 'ask'; captureId: string; snapshot?: ActiveWindowSnapshot }) => void
+  ): () => void;
   onDictationAdded(cb: (record: DictationRecord) => void): () => void;
+
+  // Hotkey Recorder
+  startHotkeyRecord(): Promise<{ hotkey: string } | null>;
+  cancelHotkeyRecord(): Promise<void>;
 
   // Floating Widget
   reportAudioLevel(level: number, micLevel?: number, systemLevel?: number): void;
   widgetAction(action: {
-    type: 'dismiss' | 'copy' | 'paste' | 'open_chat' | 'meeting_start' | 'meeting_stop' | 'meeting_dismiss' | 'open_main';
+    type:
+      | 'dismiss'
+      | 'copy'
+      | 'paste'
+      | 'open_chat'
+      | 'voice_stop'
+      | 'voice_cancel'
+      | 'meeting_start'
+      | 'meeting_stop'
+      | 'meeting_dismiss'
+      | 'open_main';
     payload?: string;
   }): Promise<void>;
+  widgetSetInteractive(interactive: boolean): void;
   widgetSetHitRect(rect: { x: number; y: number; width: number; height: number } | null): void;
   onWidgetState(cb: (state: FloatingWidgetState) => void): () => void;
+  onWidgetAudioLevel(cb: (ev: { level: number; micLevel?: number; systemLevel?: number }) => void): () => void;
+  onWidgetElapsed(cb: (elapsedSec: number) => void): () => void;
+  onWidgetClickFallback(cb: (pt: { x: number; y: number }) => void): () => void;
 
   // Meetings
   prepareMeetingAudioCapture(): Promise<{ success: boolean; error?: string }>;

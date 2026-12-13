@@ -10,6 +10,9 @@ export interface LimeSettings {
   dictateHotkey: string;
   askHotkey: string;
   hotkeyMode: HotkeyMode;
+  askIncludeScreen: boolean;
+  dictationLanguage: 'en' | 'auto';
+  useGlossaryInDictation: boolean;
   micDeviceId: string;
   dictationWhisperModel: 'large-v3-turbo' | 'large-v3';
   chatModel: string;
@@ -195,6 +198,7 @@ export interface FloatingWidgetState {
   title?: string;
   subtitle?: string;
   activeApp?: string | null;
+  includeScreen?: boolean;
   audioLevel?: number;
   micLevel?: number;
   systemLevel?: number;

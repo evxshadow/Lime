@@ -1,5 +1,9 @@
 const TARGET_SAMPLE_RATE = 16000;
 
+/**
+ * Linear-interpolation downsampler to 16 kHz mono Int16 PCM.
+ * Avoids aliasing/choppiness compared to coarse block averaging.
+ */
 function downsampleToInt16(input: Float32Array, inputSampleRate: number): Int16Array {
   if (inputSampleRate === TARGET_SAMPLE_RATE) {
     const out = new Int16Array(input.length);
@@ -11,21 +15,16 @@ function downsampleToInt16(input: Float32Array, inputSampleRate: number): Int16A
   }
 
   const ratio = inputSampleRate / TARGET_SAMPLE_RATE;
-  const newLength = Math.max(1, Math.round(input.length / ratio));
+  const newLength = Math.max(1, Math.floor(input.length / ratio));
   const out = new Int16Array(newLength);
-  let offsetBuffer = 0;
   for (let i = 0; i < newLength; i++) {
-    const nextOffset = Math.min(input.length, Math.round((i + 1) * ratio));
-    let accum = 0;
-    let count = 0;
-    for (let j = offsetBuffer; j < nextOffset; j++) {
-      accum += input[j];
-      count++;
-    }
-    const avg = count > 0 ? accum / count : 0;
-    const clamped = Math.max(-1, Math.min(1, avg));
+    const srcPos = i * ratio;
+    const idx0 = Math.floor(srcPos);
+    const idx1 = Math.min(input.length - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+    const sample = input[idx0] * (1 - frac) + input[idx1] * frac;
+    const clamped = Math.max(-1, Math.min(1, sample));
     out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-    offsetBuffer = nextOffset;
   }
   return out;
 }
@@ -38,17 +37,36 @@ function calcRms(buf: Float32Array): number {
   return Math.sqrt(sum / Math.max(1, buf.length));
 }
 
+const WORKLET_CODE = `
+class LimePcmProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const input = inputs[0];
+    if (input && input[0] && input[0].length > 0) {
+      // Copy frame on audio thread before transferring
+      const copy = new Float32Array(input[0]);
+      this.port.postMessage(copy, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor('lime-pcm-processor', LimePcmProcessor);
+`;
+
 /**
- * Lightweight microphone capture for Dictate & Ask Lime hotkeys (0% GPU usage).
+ * Real-time microphone capture for Dictate & Ask Lime hotkeys (0% GPU usage).
+ * Uses AudioWorkletNode on the dedicated audio thread + sessionId abort guards
+ * so rapid tap/cancel never leaks zombie microphone streams.
  */
 export class VoiceCaptureEngine {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
-  private proc: ScriptProcessorNode | null = null;
+  private workletNode: AudioWorkletNode | null = null;
+  private fallbackProc: ScriptProcessorNode | null = null;
   private chunks: Int16Array[] = [];
   private startedAt = 0;
   private lastLevelPush = 0;
   private active = false;
+  private sessionId = 0;
 
   get isRecording(): boolean {
     return this.active;
@@ -56,30 +74,42 @@ export class VoiceCaptureEngine {
 
   async start(micDeviceId?: string): Promise<void> {
     if (this.active) return;
+    const mySession = ++this.sessionId;
     this.chunks = [];
     this.startedAt = Date.now();
     this.active = true;
 
     const audioConstraints: MediaTrackConstraints = {
-      echoCancellation: true,
+      echoCancellation: false,
       noiseSuppression: true,
-      autoGainControl: true,
+      autoGainControl: false,
       ...(micDeviceId && micDeviceId !== 'default' ? { deviceId: { exact: micDeviceId } } : {}),
     };
 
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
-    this.ctx = new AudioContext();
-    const source = this.ctx.createMediaStreamSource(this.stream);
-    const proc = this.ctx.createScriptProcessor(4096, 1, 1);
-    this.proc = proc;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+    if (!this.active || mySession !== this.sessionId) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    this.stream = stream;
 
-    const sr = this.ctx.sampleRate;
-    proc.onaudioprocess = (ev) => {
-      if (!this.active) return;
-      const input = ev.inputBuffer.getChannelData(0);
-      const pcm = downsampleToInt16(input, sr);
-      this.chunks.push(pcm);
+    const ctx = new AudioContext();
+    if (!this.active || mySession !== this.sessionId) {
+      await ctx.close().catch(() => undefined);
+      stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+      return;
+    }
+    this.ctx = ctx;
 
+    const source = ctx.createMediaStreamSource(stream);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    const sr = ctx.sampleRate;
+
+    const handleSamples = (input: Float32Array) => {
+      if (!this.active || mySession !== this.sessionId) return;
+      this.chunks.push(downsampleToInt16(input, sr));
       const now = Date.now();
       if (now - this.lastLevelPush >= 65) {
         this.lastLevelPush = now;
@@ -88,23 +118,55 @@ export class VoiceCaptureEngine {
       }
     };
 
-    const mute = this.ctx.createGain();
-    mute.gain.value = 0;
-    source.connect(proc);
-    proc.connect(mute);
-    mute.connect(this.ctx.destination);
+    try {
+      const blobUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
+      try {
+        await ctx.audioWorklet.addModule(blobUrl);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+      if (!this.active || mySession !== this.sessionId) {
+        await this.cleanupNodes();
+        return;
+      }
+      const node = new AudioWorkletNode(ctx, 'lime-pcm-processor');
+      node.port.onmessage = (ev: MessageEvent<Float32Array>) => {
+        if (ev.data) handleSamples(ev.data);
+      };
+      this.workletNode = node;
+      source.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+    } catch {
+      // Fallback if AudioWorklet is unavailable
+      if (!this.active || mySession !== this.sessionId) {
+        await this.cleanupNodes();
+        return;
+      }
+      const proc = ctx.createScriptProcessor(2048, 1, 1);
+      this.fallbackProc = proc;
+      proc.onaudioprocess = (ev) => handleSamples(ev.inputBuffer.getChannelData(0));
+      source.connect(proc);
+      proc.connect(mute);
+      mute.connect(ctx.destination);
+    }
   }
 
-  async stop(): Promise<{ pcm16: ArrayBuffer; sampleRate: number; durationMs: number }> {
-    this.active = false;
-    const durationMs = Math.max(0, Date.now() - this.startedAt);
-
+  private async cleanupNodes(): Promise<void> {
     try {
-      this.proc?.disconnect();
+      this.workletNode?.port.close();
+      this.workletNode?.disconnect();
     } catch {
       // ignore
     }
-    this.proc = null;
+    this.workletNode = null;
+
+    try {
+      this.fallbackProc?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.fallbackProc = null;
 
     if (this.ctx) {
       await this.ctx.close().catch(() => undefined);
@@ -114,6 +176,14 @@ export class VoiceCaptureEngine {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
+  }
+
+  async stop(): Promise<{ pcm16: ArrayBuffer; sampleRate: number; durationMs: number }> {
+    this.active = false;
+    this.sessionId += 1;
+    const durationMs = Math.max(0, Date.now() - this.startedAt);
+
+    await this.cleanupNodes();
 
     const totalLen = this.chunks.reduce((acc, c) => acc + c.length, 0);
     const merged = new Int16Array(totalLen);
@@ -135,8 +205,8 @@ export class VoiceCaptureEngine {
 /**
  * Dual-channel Meeting Audio Capture Engine:
  * Captures BOTH Windows WASAPI system audio loopback (via Electron setDisplayMediaRequestHandler)
- * AND user microphone, mixes cleanly to 16 kHz mono PCM16, streams chunks to crash-safe WAV recorder,
- * and tracks separate mic vs system RMS for live meters + Audio Health Check.
+ * AND user microphone, drops video tracks immediately so no screen-share border stays visible,
+ * mixes to 16 kHz mono PCM16, and streams chunks to crash-safe WAV recorder.
  */
 export class MeetingAudioEngine {
   private micStream: MediaStream | null = null;
@@ -144,6 +214,7 @@ export class MeetingAudioEngine {
   private ctx: AudioContext | null = null;
   private proc: ScriptProcessorNode | null = null;
   private active = false;
+  private sessionId = 0;
   private pendingChunks: Int16Array[] = [];
   private flushTimer: number | null = null;
   private lastMicRms = 0;
@@ -156,26 +227,36 @@ export class MeetingAudioEngine {
 
   async start(micDeviceId?: string): Promise<{ hasSystemAudio: boolean }> {
     if (this.active) return { hasSystemAudio: Boolean(this.sysStream) };
+    const mySession = ++this.sessionId;
     this.active = true;
     this.pendingChunks = [];
 
-    // 1. Microphone stream
     const micConstraints: MediaTrackConstraints = {
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
       ...(micDeviceId && micDeviceId !== 'default' ? { deviceId: { exact: micDeviceId } } : {}),
     };
-    this.micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints, video: false });
+    const micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints, video: false });
+    if (!this.active || mySession !== this.sessionId) {
+      micStream.getTracks().forEach((t) => t.stop());
+      return { hasSystemAudio: false };
+    }
+    this.micStream = micStream;
 
-    // 2. System WASAPI loopback stream via Electron main handler
     let hasSystemAudio = false;
     try {
       const prep = await window.lime.prepareMeetingAudioCapture();
-      if (prep.success) {
+      if (prep.success && this.active && mySession === this.sessionId) {
         const display = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-        // Drop video tracks immediately — we only need WASAPI system audio loopback!
-        display.getVideoTracks().forEach((vt) => vt.stop());
+        for (const vt of display.getVideoTracks()) {
+          vt.stop();
+          display.removeTrack(vt);
+        }
+        if (!this.active || mySession !== this.sessionId) {
+          display.getTracks().forEach((t) => t.stop());
+          return { hasSystemAudio: false };
+        }
         if (display.getAudioTracks().length > 0) {
           this.sysStream = display;
           hasSystemAudio = true;
@@ -185,7 +266,11 @@ export class MeetingAudioEngine {
       hasSystemAudio = false;
     }
 
-    // 3. Mix mic + loopback cleanly & measure separate channel energy
+    if (!this.active || mySession !== this.sessionId) {
+      await this.stop();
+      return { hasSystemAudio: false };
+    }
+
     this.ctx = new AudioContext();
     const sr = this.ctx.sampleRate;
     const micSrc = this.ctx.createMediaStreamSource(this.micStream);
@@ -212,7 +297,7 @@ export class MeetingAudioEngine {
     const sysBuf = new Float32Array(512);
 
     proc.onaudioprocess = (ev) => {
-      if (!this.active) return;
+      if (!this.active || mySession !== this.sessionId) return;
       const mixed = ev.inputBuffer.getChannelData(0);
       this.pendingChunks.push(downsampleToInt16(mixed, sr));
 
@@ -240,7 +325,6 @@ export class MeetingAudioEngine {
     proc.connect(mute);
     mute.connect(this.ctx.destination);
 
-    // Flush PCM chunks to crash-safe WAV recorder every 450ms
     this.flushTimer = window.setInterval(() => {
       void this.flushPending();
     }, 450);
@@ -268,6 +352,7 @@ export class MeetingAudioEngine {
 
   async stop(): Promise<void> {
     this.active = false;
+    this.sessionId += 1;
     if (this.flushTimer !== null) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;

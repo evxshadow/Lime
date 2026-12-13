@@ -2,35 +2,90 @@
 
 @layer base {
   :root {
-    --lime-bg: #f6f8f5;
+    --lime-ground: #ffffff;
+    --lime-bg: #fbfbed;
     --lime-surface: #ffffff;
-    --lime-surface-2: #edf2eb;
-    --lime-border: #d8e1d5;
-    --lime-text: #141a15;
-    --lime-muted: #566358;
-    --lime-accent: #65a30d;
-    --lime-accent-bright: #84cc16;
+    --lime-tint: #f5f5e8;
+    --lime-tan: #eae8d8;
+    --lime-text: #1a1a17;
+    --lime-text-secondary: #5a5a4e;
+    --lime-border: rgba(26, 26, 23, 0.09);
+    --lime-border-strong: rgba(26, 26, 23, 0.16);
+    --lime-accent: #bcec70;
+    --lime-accent-hover: #a9e055;
+    --lime-accent-soft: #eef9d6;
+    --lime-on-accent: #1a1a17;
+    --lime-primary-bg: #1a1a17;
+    --lime-primary-text: #ffffff;
+    --lime-scrollbar: rgba(26, 26, 23, 0.22);
+    --lime-hero-veil: linear-gradient(
+      to right,
+      rgba(251, 251, 237, 0.96) 0%,
+      rgba(251, 251, 237, 0.82) 52%,
+      rgba(251, 251, 237, 0.15) 100%
+    );
   }
 
+  [data-theme='dark'],
   .dark {
-    --lime-bg: #0c0f0d;
-    --lime-surface: #131815;
-    --lime-surface-2: #1a211d;
-    --lime-border: #26312a;
-    --lime-text: #edf3ee;
-    --lime-muted: #8b9c8f;
-    --lime-accent: #84cc16;
-    --lime-accent-bright: #a3e635;
+    --lime-ground: #1a1a17;
+    --lime-bg: #1d1d1a;
+    --lime-surface: #232320;
+    --lime-tint: #2a2a26;
+    --lime-tan: #32322d;
+    --lime-text: #fbfbed;
+    --lime-text-secondary: #b8b8aa;
+    --lime-border: rgba(251, 251, 237, 0.09);
+    --lime-border-strong: rgba(251, 251, 237, 0.17);
+    --lime-accent: #bcec70;
+    --lime-accent-hover: #c9f285;
+    --lime-accent-soft: rgba(188, 236, 112, 0.14);
+    --lime-on-accent: #1a1a17;
+    --lime-primary-bg: #fbfbed;
+    --lime-primary-text: #1a1a17;
+    --lime-scrollbar: rgba(251, 251, 237, 0.20);
+    --lime-hero-veil: linear-gradient(
+      to right,
+      rgba(35, 35, 32, 0.96) 0%,
+      rgba(35, 35, 32, 0.80) 52%,
+      rgba(35, 35, 32, 0.20) 100%
+    );
   }
 
   html,
-  body,
-  #root {
+  body {
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: 'Segoe UI Variable', 'Segoe UI', Inter, system-ui, sans-serif;
+    font-family: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   }
+
+  body.lime-main,
+  #root {
+    height: 100%;
+    background: var(--lime-bg);
+    color: var(--lime-text);
+  }
+
+  html.lime-floating,
+  body.lime-floating,
+  #floating-root {
+    background: transparent !important;
+    overflow: hidden;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--lime-text);
+    outline-offset: 2px;
+  }
+}
+
+.font-serif-display {
+  font-family: 'IBM Plex Serif', Georgia, serif;
 }
 
 .app-drag {
@@ -41,7 +96,7 @@
   -webkit-app-region: no-drag;
 }
 
-/* Crisp custom scrollbars */
+/* Subtle editorial scrollbars matching Lemon */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -52,68 +107,78 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(132, 204, 22, 0.22);
+  background: var(--lime-scrollbar);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(132, 204, 22, 0.42);
+  background: var(--lime-text-secondary);
 }
 
 /* Clean Markdown prose */
+.lime-prose {
+  color: var(--lime-text);
+}
 .lime-prose h1 {
-  font-size: 1.35rem;
-  font-weight: 700;
-  margin-bottom: 0.6rem;
+  font-family: 'IBM Plex Serif', Georgia, serif;
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin-bottom: 0.65rem;
+  color: var(--lime-text);
 }
 .lime-prose h2 {
-  font-size: 1.08rem;
-  font-weight: 650;
-  margin-top: 1.15rem;
+  font-family: 'IBM Plex Serif', Georgia, serif;
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-top: 1.25rem;
   margin-bottom: 0.45rem;
-  color: var(--lime-accent);
+  color: var(--lime-text);
 }
 .lime-prose h3 {
   font-size: 0.96rem;
   font-weight: 600;
-  margin-top: 0.85rem;
+  margin-top: 0.9rem;
   margin-bottom: 0.3rem;
+  color: var(--lime-text);
 }
 .lime-prose p {
-  margin-bottom: 0.55rem;
-  line-height: 1.58;
+  margin-bottom: 0.6rem;
+  line-height: 1.62;
 }
 .lime-prose ul,
 .lime-prose ol {
   margin-left: 1.25rem;
-  margin-bottom: 0.65rem;
+  margin-bottom: 0.7rem;
   list-style-type: disc;
 }
 .lime-prose li {
   margin-bottom: 0.28rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 .lime-prose code {
-  font-family: Consolas, 'Cascadia Code', monospace;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
   font-size: 0.86em;
   padding: 0.1rem 0.35rem;
   border-radius: 0.3rem;
-  background: rgba(132, 204, 22, 0.12);
+  background: var(--lime-tint);
+  border: 1px solid var(--lime-border);
 }
 .lime-prose pre {
-  padding: 0.75rem 0.9rem;
-  border-radius: 0.5rem;
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.6rem;
   overflow-x: auto;
-  background: rgba(0, 0, 0, 0.32);
-  margin-bottom: 0.75rem;
+  background: var(--lime-tint);
+  border: 1px solid var(--lime-border);
+  margin-bottom: 0.8rem;
 }
 .lime-prose pre code {
   background: transparent;
+  border: none;
   padding: 0;
 }
 .lime-prose blockquote {
-  border-left: 3px solid var(--lime-accent);
-  padding-left: 0.75rem;
-  margin: 0.6rem 0;
-  opacity: 0.9;
+  border-left: 2px solid var(--lime-border-strong);
+  padding-left: 0.8rem;
+  margin: 0.65rem 0;
+  color: var(--lime-text-secondary);
 }

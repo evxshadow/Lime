@@ -10,6 +10,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   Notification,
   session,
   shell,
@@ -53,6 +54,7 @@ let whatsapp: WhatsAppBridgeService;
 
 const activeCaptureIds = new Map<'dictate' | 'ask', string>();
 const chatAborts = new Map<string, AbortController>();
+let voiceGeneration = 0;
 let meetingElapsedTimer: NodeJS.Timeout | null = null;
 let meetingStartedAtMs = 0;
 let activeMeetingAppName = 'Meeting';
@@ -76,22 +78,39 @@ function showMainWindow(route?: string): void {
   }
 }
 
+function isDarkTheme(theme: LimeSettings['theme']): boolean {
+  if (theme === 'dark') return true;
+  if (theme === 'system') return nativeTheme.shouldUseDarkColors;
+  return false;
+}
+
+function applyWindowTheme(win: BrowserWindow, theme: LimeSettings['theme']): void {
+  const dark = isDarkTheme(theme);
+  const bg = dark ? '#232320' : '#ffffff';
+  const symbol = dark ? '#fbfbed' : '#1a1a17';
+  win.setBackgroundColor(bg);
+  if (typeof win.setTitleBarOverlay === 'function') {
+    win.setTitleBarOverlay({ color: bg, symbolColor: symbol, height: 38 });
+  }
+}
+
 function createMainWindow(): void {
   const iconPath = resolveIconPath(app.getAppPath(), 'lime.png');
   const preloadPath = path.join(__dirname, '../preload/index.js');
+  const dark = isDarkTheme(store.getSettings().theme);
 
   mainWindow = new BrowserWindow({
     width: 1240,
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: 'Lime — Local Voice AI',
+    title: 'Lime',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: '#0e110f',
+    backgroundColor: dark ? '#232320' : '#ffffff',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0e110f',
-      symbolColor: '#a3e635',
+      color: dark ? '#232320' : '#ffffff',
+      symbolColor: dark ? '#fbfbed' : '#1a1a17',
       height: 38,
     },
     webPreferences: {
@@ -144,15 +163,14 @@ function createTray(): void {
   rebuildMenu();
 }
 
-function startMeetingTimer(meetingId: string, appName: string): void {
+function startMeetingTimer(_meetingId: string, appName: string): void {
   stopMeetingTimer();
   meetingStartedAtMs = Date.now();
   activeMeetingAppName = appName;
   meetingElapsedTimer = setInterval(() => {
     const elapsedSec = Math.floor((Date.now() - meetingStartedAtMs) / 1000);
-    const cur = floating.getState();
-    if (cur.mode === 'meeting_recording') {
-      floating.setState({ ...cur, meetingId, meetingApp: activeMeetingAppName, elapsedSec });
+    if (floating.getState().mode === 'meeting_recording') {
+      floating.updateElapsed(elapsedSec);
     }
   }, 1000);
 }
@@ -171,6 +189,9 @@ function registerIpcHandlers(): void {
     const updated = store.updateSettings(patch);
     hotkeys.updateConfig(updated);
     meetingDetector.setEnabled(updated.meetingDetectionEnabled);
+    if (patch.theme !== undefined && mainWindow && !mainWindow.isDestroyed()) {
+      applyWindowTheme(mainWindow, updated.theme);
+    }
     if (patch.launchAtStartup !== undefined && app.isPackaged) {
       app.setLoginItemSettings({ openAtLogin: updated.launchAtStartup });
     }
@@ -223,16 +244,42 @@ function registerIpcHandlers(): void {
   ipcMain.handle('gpu:unload', () => gpu.unloadAllModels());
 
   // ---- Voice Dictation & Ask Lime ----
+  const cancelActiveVoice = () => {
+    voiceGeneration += 1;
+    hotkeys.forceReset();
+    activeCaptureIds.clear();
+    floating.setState({ mode: 'hidden' });
+    sendMain('voice:capture-trigger', { action: 'cancel', mode: 'ask', captureId: '' });
+  };
+
   ipcMain.handle('voice:startManual', async (_ev, mode: 'dictate' | 'ask') => {
-    const captured = await contextCapture.captureNow({ includeScreenshot: mode === 'ask' });
+    const gen = voiceGeneration;
+    const settings = store.getSettings();
+    const includeScreen = mode === 'ask' && settings.askIncludeScreen;
+    const captured = await contextCapture.captureNow({ includeScreenshot: includeScreen });
+    if (gen !== voiceGeneration) return captured;
     activeCaptureIds.set(mode, captured.captureId);
     floating.setState({
       mode: mode === 'ask' ? 'listening_ask' : 'listening_dictate',
       title: mode === 'ask' ? 'Ask Lime' : 'Dictating',
       activeApp: captured.snapshot.appName || null,
+      includeScreen,
       audioLevel: 0,
     });
     return captured;
+  });
+
+  ipcMain.handle('voice:cancel', () => {
+    cancelActiveVoice();
+  });
+
+  ipcMain.handle('hotkey:record-start', async () => {
+    const hotkey = await hotkeys.recordNextKey(10000);
+    return hotkey ? { hotkey } : null;
+  });
+
+  ipcMain.handle('hotkey:record-cancel', () => {
+    hotkeys.cancelRecord();
   });
 
   ipcMain.handle(
@@ -247,6 +294,7 @@ function registerIpcHandlers(): void {
         durationMs: number;
       }
     ) => {
+      const gen = voiceGeneration;
       const snap = contextCapture.getSnapshot(payload.captureId);
       const pcmBytes =
         payload.pcm16 instanceof Uint8Array
@@ -266,6 +314,9 @@ function registerIpcHandlers(): void {
 
       try {
         const wRes = await whisper.transcribeFast(tmpWav);
+        if (gen !== voiceGeneration) {
+          return null;
+        }
         const transcript = wRes.text.trim();
         const settings = store.getSettings();
 
@@ -280,12 +331,14 @@ function registerIpcHandlers(): void {
           } else {
             pasteService.copyText(transcript);
           }
-          floating.showToast(
-            pasted ? 'Pasted' : 'Copied to clipboard',
-            transcript.slice(0, 90),
-            'lime',
-            2600
-          );
+          if (gen === voiceGeneration) {
+            floating.showToast(
+              pasted ? 'Pasted' : 'Copied to clipboard',
+              transcript.slice(0, 90),
+              'lime',
+              2600
+            );
+          }
         } else {
           floating.setState({
             mode: 'processing',
@@ -299,6 +352,9 @@ function registerIpcHandlers(): void {
             selectedText: snap?.selectedText ?? null,
             screenshotPath: snap?.screenshotPath ?? null,
           });
+          if (gen !== voiceGeneration) {
+            return null;
+          }
         }
 
         const record = store.addDictation({
@@ -315,7 +371,7 @@ function registerIpcHandlers(): void {
 
         sendMain('voice:dictation-added', record);
 
-        if (payload.mode === 'ask' && response) {
+        if (payload.mode === 'ask' && response && gen === voiceGeneration) {
           floating.setState({
             mode: 'response',
             title: 'Lime',
@@ -328,8 +384,10 @@ function registerIpcHandlers(): void {
 
         return record;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        floating.showToast('Voice processing error', msg.slice(0, 110), 'error', 5000);
+        if (gen === voiceGeneration) {
+          const msg = err instanceof Error ? err.message : String(err);
+          floating.showToast('Voice processing error', msg.slice(0, 110), 'error', 5000);
+        }
         throw err;
       } finally {
         try {
@@ -350,22 +408,85 @@ function registerIpcHandlers(): void {
     floating.updateAudioLevel(level, micLevel, systemLevel);
   });
 
-  ipcMain.on('widget:hit-rect', (_ev, rect: { x: number; y: number; width: number; height: number } | null) => {
-    floating.setHitRect(rect);
+  ipcMain.on('widget:interactive', (_ev, interactive: boolean) => {
+    floating.setInteractive(Boolean(interactive));
   });
+
+  ipcMain.on('widget:hit-rect', () => {
+    // Handled instantaneously via widget:interactive mouseenter/mouseleave
+  });
+
+  const stopMeetingInMain = async (meetingId?: string) => {
+    stopMeetingTimer();
+    meetingDetector.setRecordingState(false);
+    // Clear the Dynamic Island recording pill immediately so it can never get stuck
+    floating.setState({ mode: 'hidden' });
+
+    const finalized = await meetingRecorder.finalize();
+    const targetId = finalized?.meetingId ?? meetingId;
+    if (!targetId) {
+      return null;
+    }
+
+    const updated = store.updateMeeting(targetId, {
+      endedAt: new Date().toISOString(),
+      durationSec: finalized?.durationSec ?? 0,
+      status: 'processing',
+      stageMessage: 'Queued for Dual-GPU transcription...',
+    });
+    if (updated) sendMain('meeting:updated', updated);
+
+    floating.showToast(
+      'Meeting stopped — processing on GPU',
+      'Transcribing & writing notes in background',
+      'lime',
+      3500,
+      true
+    );
+
+    const settings = store.getSettings();
+    if (settings.autoProcessMeetings) {
+      void meetingPipeline.processMeeting(targetId, {
+        micRmsDb: finalized?.micRmsDb,
+        systemRmsDb: finalized?.systemRmsDb,
+      });
+    }
+    return updated;
+  };
 
   ipcMain.handle(
     'widget:action',
     async (
       _ev,
       action: {
-        type: 'dismiss' | 'copy' | 'paste' | 'open_chat' | 'meeting_start' | 'meeting_stop' | 'meeting_dismiss' | 'open_main';
+        type:
+          | 'dismiss'
+          | 'copy'
+          | 'paste'
+          | 'open_chat'
+          | 'voice_stop'
+          | 'voice_cancel'
+          | 'meeting_start'
+          | 'meeting_stop'
+          | 'meeting_dismiss'
+          | 'open_main';
         payload?: string;
       }
     ) => {
       switch (action.type) {
         case 'dismiss':
           floating.setState({ mode: 'hidden' });
+          break;
+        case 'voice_stop': {
+          const curMode = floating.getState().mode === 'listening_ask' ? 'ask' : 'dictate';
+          const captureId = activeCaptureIds.get(curMode) ?? '';
+          activeCaptureIds.delete(curMode);
+          hotkeys.forceReset();
+          sendMain('voice:capture-trigger', { action: 'stop', mode: curMode, captureId });
+          break;
+        }
+        case 'voice_cancel':
+          cancelActiveVoice();
           break;
         case 'copy':
           if (action.payload) pasteService.copyText(action.payload);
@@ -388,9 +509,18 @@ function registerIpcHandlers(): void {
         case 'meeting_start':
           sendMain('meeting:control', { action: 'start', appName: action.payload || 'Meeting' });
           break;
-        case 'meeting_stop':
+        case 'meeting_stop': {
+          // Immediately hide pill & tell renderer to flush + stop audio; fallback stops in main if renderer misses
+          floating.setState({ mode: 'hidden' });
           sendMain('meeting:control', { action: 'stop' });
+          const activeId = meetingRecorder.activeMeetingId ?? undefined;
+          setTimeout(() => {
+            if (meetingRecorder.isRecording) {
+              void stopMeetingInMain(activeId);
+            }
+          }, 600);
           break;
+        }
         case 'meeting_dismiss':
           meetingDetector.dismissCurrent();
           floating.setState({ mode: 'hidden' });
@@ -452,40 +582,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('meeting:stop', async (_ev, meetingId?: string) => {
-    stopMeetingTimer();
-    meetingDetector.setRecordingState(false);
-
-    const finalized = await meetingRecorder.finalize();
-    const targetId = finalized?.meetingId ?? meetingId;
-    if (!targetId) {
-      floating.setState({ mode: 'hidden' });
-      return null;
-    }
-
-    const updated = store.updateMeeting(targetId, {
-      endedAt: new Date().toISOString(),
-      durationSec: finalized?.durationSec ?? 0,
-      status: 'processing',
-      stageMessage: 'Queued for Dual-GPU transcription...',
-    });
-    if (updated) sendMain('meeting:updated', updated);
-
-    floating.showToast(
-      'Meeting Stopped — Sending to GPU',
-      'Transcribing & writing notes in background (models auto-unload after)',
-      'lime',
-      4500
-    );
-
-    const settings = store.getSettings();
-    if (settings.autoProcessMeetings) {
-      // Run asynchronously in background so UI responds immediately!
-      void meetingPipeline.processMeeting(targetId, {
-        micRmsDb: finalized?.micRmsDb,
-        systemRmsDb: finalized?.systemRmsDb,
-      });
-    }
-    return updated;
+    return stopMeetingInMain(meetingId);
   });
 
   ipcMain.handle('meeting:reprocess', async (_ev, meetingId: string) => {
@@ -708,12 +805,15 @@ function bootstrap(): void {
   hotkeys = new HotkeyService(settings, {
     onTriggerStart: (mode) => {
       void (async () => {
-        const captured = await contextCapture.captureNow({ includeScreenshot: mode === 'ask' });
+        const curSettings = store.getSettings();
+        const includeScreen = mode === 'ask' && curSettings.askIncludeScreen;
+        const captured = await contextCapture.captureNow({ includeScreenshot: includeScreen });
         activeCaptureIds.set(mode, captured.captureId);
         floating.setState({
           mode: mode === 'ask' ? 'listening_ask' : 'listening_dictate',
           title: mode === 'ask' ? 'Ask Lime' : 'Dictating',
           activeApp: captured.snapshot.appName || null,
+          includeScreen,
           audioLevel: 0,
         });
         sendMain('voice:capture-trigger', {
@@ -728,6 +828,11 @@ function bootstrap(): void {
       const captureId = activeCaptureIds.get(mode) ?? '';
       activeCaptureIds.delete(mode);
       sendMain('voice:capture-trigger', { action: 'stop', mode, captureId });
+    },
+    onTriggerCancel: () => {
+      activeCaptureIds.clear();
+      floating.setState({ mode: 'hidden' });
+      sendMain('voice:capture-trigger', { action: 'cancel', mode: 'ask', captureId: '' });
     },
   });
 

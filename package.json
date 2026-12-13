@@ -17,6 +17,8 @@
     "pack:installer": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-serif": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
     "@whiskeysockets/baileys": "^6.7.18",
     "docx": "^9.5.1",
     "koffi": "^2.10.0",

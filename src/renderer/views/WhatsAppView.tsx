@@ -59,20 +59,14 @@ export function WhatsAppView({ settings, onUpdateSettings }: WhatsAppViewProps) 
   };
 
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Local WhatsApp Bridge</h1>
-          <p className="text-xs text-[var(--lime-muted)] mt-0.5">
-            Forward voice notes or message Lime from your phone. Transcribes EN+HE on your RTX 3080s, replies with TL;DR, and immediately unloads VRAM.
-          </p>
-        </div>
+    <div className="h-full overflow-y-auto p-6 space-y-5 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="font-serif-display text-2xl font-medium">WhatsApp</h1>
 
         {status.state === 'connected' ? (
           <button
             onClick={() => void window.lime.disconnectWhatsApp()}
-            className="px-4 py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 hover:bg-red-500/25 text-xs font-semibold flex items-center gap-2"
+            className="px-3.5 py-2 rounded-xl bg-[var(--lime-surface)] border border-[var(--lime-border)] hover:border-[var(--lime-border-strong)] text-xs font-medium flex items-center gap-1.5"
           >
             <Unlink className="w-3.5 h-3.5" /> Disconnect
           </button>
@@ -80,125 +74,100 @@ export function WhatsAppView({ settings, onUpdateSettings }: WhatsAppViewProps) 
           <button
             onClick={() => void window.lime.connectWhatsApp()}
             disabled={status.state === 'connecting'}
-            className="px-4 py-2 rounded-xl bg-lime-500 hover:bg-lime-400 disabled:opacity-50 text-[#0c110d] text-xs font-bold flex items-center gap-2"
+            className="px-4 py-2 rounded-xl bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] disabled:opacity-50 text-xs font-medium flex items-center gap-1.5"
           >
-            <QrCode className="w-3.5 h-3.5" /> {status.state === 'qr' ? 'Waiting for Scan...' : 'Link WhatsApp (QR)'}
+            <QrCode className="w-3.5 h-3.5" /> {status.state === 'qr' ? 'Scan QR' : 'Link QR'}
           </button>
         )}
       </div>
 
-      {/* Connection + QR Card */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-[var(--lime-surface)] border border-[var(--lime-border)] p-5 flex flex-col justify-between">
+        {/* Connection */}
+        <div className="rounded-[16px] bg-[var(--lime-surface)] border border-[var(--lime-border)] p-5 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
-              <Smartphone className="w-4 h-4 text-lime-400" />
-              <span className="text-sm font-semibold">Connection Status</span>
-              <span
-                className={`ml-auto px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
-                  status.state === 'connected'
-                    ? 'bg-lime-500/20 text-lime-400'
-                    : status.state === 'qr' || status.state === 'connecting'
-                      ? 'bg-amber-500/20 text-amber-400'
-                      : 'bg-[var(--lime-surface-2)] text-[var(--lime-muted)]'
-                }`}
-              >
+            <div className="flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-[var(--lime-text-secondary)]" />
+              <span className="text-sm font-medium">Device link</span>
+              <span className="ml-auto px-2 py-0.5 rounded-md bg-[var(--lime-tint)] text-[11px] capitalize text-[var(--lime-text-secondary)]">
                 {status.state}
               </span>
             </div>
 
             {status.state === 'connected' ? (
-              <div className="mt-4 p-3.5 rounded-xl bg-lime-500/10 border border-lime-500/30 text-xs space-y-1">
-                <div className="font-semibold text-lime-300">
-                  Linked to {status.selfName || 'Your Phone'} ({status.selfPhoneE164})
-                </div>
-                <div className="text-[var(--lime-muted)]">
-                  Open WhatsApp → message or forward voice notes to <strong>yourself (&quot;Message Yourself&quot;)</strong> to transcribe or ask Lime locally.
-                </div>
+              <div className="mt-4 p-3 rounded-xl bg-[var(--lime-accent-soft)] text-xs">
+                Linked to <strong>{status.selfName || status.selfPhoneE164}</strong> ({status.selfPhoneE164}). Message yourself or forward voice notes.
               </div>
             ) : status.state === 'qr' && status.qrDataUrl ? (
-              <div className="mt-4 flex flex-col items-center p-4 rounded-xl bg-white">
-                <img src={status.qrDataUrl} alt="WhatsApp QR" className="w-52 h-52" />
-                <p className="text-xs text-neutral-700 font-medium mt-2">
-                  WhatsApp on Phone → Linked Devices → Link a Device
-                </p>
+              <div className="mt-4 flex flex-col items-center p-4 rounded-xl bg-white border border-[var(--lime-border)]">
+                <img src={status.qrDataUrl} alt="WhatsApp QR" className="w-48 h-48" />
+                <p className="text-xs text-[#1a1a17] mt-2">WhatsApp → Linked Devices → Link a Device</p>
               </div>
             ) : (
-              <p className="text-xs text-[var(--lime-muted)] mt-3 leading-relaxed">
-                Click <strong>Link WhatsApp (QR)</strong> to pair locally. Your session stays 100% on this PC (`%APPDATA%\lime\whatsapp-auth`) — no third-party servers.
-              </p>
+              <p className="text-xs text-[var(--lime-text-secondary)] mt-3">Not linked.</p>
             )}
 
             {status.error && (
-              <div className="mt-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-                {status.error}
-              </div>
+              <div className="mt-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/25 text-xs">{status.error}</div>
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[var(--lime-border)] flex flex-wrap gap-4 text-xs">
+          <div className="mt-4 pt-3 border-t border-[var(--lime-border)] flex flex-wrap gap-5 text-xs">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={settings.whatsappAutoTranscribeVoice}
                 onChange={(e) => onUpdateSettings({ whatsappAutoTranscribeVoice: e.target.checked })}
-                className="accent-lime-500"
               />
-              Auto-transcribe voice notes
+              Transcribe voice notes
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={settings.whatsappIncludeTldr}
                 onChange={(e) => onUpdateSettings({ whatsappIncludeTldr: e.target.checked })}
-                className="accent-lime-500"
               />
-              Include AI TL;DR summary
+              Include TL;DR
             </label>
           </div>
         </div>
 
-        {/* Contact Policy Safety Lock */}
-        <div className="rounded-2xl bg-[var(--lime-surface)] border border-[var(--lime-border)] p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-lime-400" />
-            <span className="text-sm font-semibold">Contact Policy (Safety Lock)</span>
+        {/* Contact Policy */}
+        <div className="rounded-[16px] bg-[var(--lime-surface)] border border-[var(--lime-border)] p-5 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[var(--lime-text-secondary)]" />
+              <span className="text-sm font-medium">Contact policy</span>
+            </div>
+            <span className="text-[11px] text-[var(--lime-text-secondary)]">Groups always ignored</span>
           </div>
-          <p className="text-xs text-[var(--lime-muted)] leading-relaxed">
-            Groups and broadcasts are <strong>always blocked</strong>. Choose whether only your own &quot;Message Yourself&quot; chat can talk to Lime, or add specific whitelisted phone numbers.
-          </p>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => onUpdateSettings({ whatsappPolicyMode: 'self_only' })}
               className={`p-3 rounded-xl border text-left transition ${
                 settings.whatsappPolicyMode === 'self_only'
-                  ? 'bg-lime-500/15 border-lime-500/50'
-                  : 'bg-[var(--lime-surface-2)] border-[var(--lime-border)]'
+                  ? 'bg-[var(--lime-tan)] border-[var(--lime-border-strong)]'
+                  : 'bg-[var(--lime-tint)] border-transparent'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-xs font-bold">
-                <Lock className="w-3.5 h-3.5 text-lime-400" /> Owner Self-Chat Only
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <Lock className="w-3.5 h-3.5" /> Self only
               </div>
-              <div className="text-[11px] text-[var(--lime-muted)] mt-1">
-                Safest default. Only responds when you message/forward to yourself.
-              </div>
+              <div className="text-[11px] text-[var(--lime-text-secondary)] mt-0.5">Message Yourself only</div>
             </button>
 
             <button
               onClick={() => onUpdateSettings({ whatsappPolicyMode: 'whitelist' })}
               className={`p-3 rounded-xl border text-left transition ${
                 settings.whatsappPolicyMode === 'whitelist'
-                  ? 'bg-lime-500/15 border-lime-500/50'
-                  : 'bg-[var(--lime-surface-2)] border-[var(--lime-border)]'
+                  ? 'bg-[var(--lime-tan)] border-[var(--lime-border-strong)]'
+                  : 'bg-[var(--lime-tint)] border-transparent'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-xs font-bold">
-                <ShieldCheck className="w-3.5 h-3.5 text-lime-400" /> Self + Whitelist
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <ShieldCheck className="w-3.5 h-3.5" /> Whitelist
               </div>
-              <div className="text-[11px] text-[var(--lime-muted)] mt-1">
-                Allows your self-chat plus explicitly approved numbers below.
-              </div>
+              <div className="text-[11px] text-[var(--lime-text-secondary)] mt-0.5">Self + approved numbers</div>
             </button>
           </div>
 
@@ -209,57 +178,57 @@ export function WhatsAppView({ settings, onUpdateSettings }: WhatsAppViewProps) 
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
                   placeholder="+15551234567"
-                  className="w-36 px-2.5 py-1.5 rounded-lg bg-[var(--lime-surface-2)] border border-[var(--lime-border)] text-xs font-mono"
+                  className="w-32 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
                 />
                 <input
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="Contact Name"
-                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--lime-surface-2)] border border-[var(--lime-border)] text-xs"
+                  placeholder="Name"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
                 />
                 <select
                   value={tierInput}
                   onChange={(e) => setTierInput(e.target.value as WhatsAppContactTier)}
-                  className="px-2 py-1.5 rounded-lg bg-[var(--lime-surface-2)] border border-[var(--lime-border)] text-xs"
+                  className="px-2 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
                 >
-                  <option value="transcribe">Transcribe Voice Only</option>
-                  <option value="assistant">Full AI Assistant</option>
+                  <option value="transcribe">Voice only</option>
+                  <option value="assistant">Assistant</option>
                   <option value="off">Off</option>
                 </select>
                 <button
                   onClick={() => void handleAddContact()}
-                  className="px-3 py-1.5 rounded-lg bg-lime-500 text-[#0c110d] text-xs font-bold flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] text-xs font-medium flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add
                 </button>
               </div>
 
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              <div className="space-y-1 max-h-36 overflow-y-auto">
                 {contacts.length === 0 ? (
-                  <div className="text-[11px] text-[var(--lime-muted)]">No whitelisted contacts yet.</div>
+                  <div className="text-xs text-[var(--lime-text-secondary)]">No whitelisted contacts.</div>
                 ) : (
                   contacts.map((c) => (
                     <div
                       key={c.phoneE164}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--lime-surface-2)] text-xs"
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--lime-tint)] text-xs"
                     >
-                      <div className="min-w-0">
-                        <span className="font-semibold">{c.displayName}</span>{' '}
-                        <span className="font-mono text-[11px] text-[var(--lime-muted)]">{c.phoneE164}</span>
+                      <div className="min-w-0 truncate">
+                        <span className="font-medium">{c.displayName}</span>{' '}
+                        <span className="font-mono text-[11px] text-[var(--lime-text-secondary)]">{c.phoneE164}</span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <select
                           value={c.tier}
                           onChange={(e) => void handleTierChange(c, e.target.value as WhatsAppContactTier)}
                           className="px-2 py-1 rounded bg-[var(--lime-surface)] border border-[var(--lime-border)] text-[11px]"
                         >
-                          <option value="transcribe">Transcribe Voice Only</option>
-                          <option value="assistant">Full AI Assistant</option>
+                          <option value="transcribe">Voice only</option>
+                          <option value="assistant">Assistant</option>
                           <option value="off">Off</option>
                         </select>
                         <button
                           onClick={() => void handleRemove(c.phoneE164)}
-                          className="p-1 rounded hover:bg-red-500/20 text-[var(--lime-muted)] hover:text-red-400"
+                          className="p-1 text-[var(--lime-text-secondary)] hover:text-red-600"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -273,31 +242,27 @@ export function WhatsAppView({ settings, onUpdateSettings }: WhatsAppViewProps) 
         </div>
       </div>
 
-      {/* Activity Log */}
-      <div className="rounded-2xl bg-[var(--lime-surface)] border border-[var(--lime-border)] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--lime-border)] text-xs font-semibold uppercase tracking-wider text-[var(--lime-muted)]">
-          Recent WhatsApp Bridge Activity ({logs.length})
+      {/* Activity */}
+      <div className="rounded-[16px] bg-[var(--lime-surface)] border border-[var(--lime-border)] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[var(--lime-border)] text-xs font-medium text-[var(--lime-text-secondary)]">
+          Activity ({logs.length})
         </div>
-        <div className="divide-y divide-[var(--lime-border)] max-h-72 overflow-y-auto">
+        <div className="divide-y divide-[var(--lime-border)] max-h-64 overflow-y-auto">
           {logs.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[var(--lime-muted)]">No bridge messages logged yet.</div>
+            <div className="p-6 text-center text-xs text-[var(--lime-text-secondary)]">No activity yet.</div>
           ) : (
             logs.map((l) => (
               <div key={l.id} className="px-4 py-3 text-xs flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-semibold">{l.phoneE164}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--lime-surface-2)] uppercase text-[10px]">{l.kind}</span>
-                    {l.blocked && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[10px] font-semibold">
-                        Blocked by Policy
-                      </span>
-                    )}
+                    <span className="font-mono font-medium">{l.phoneE164}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--lime-tint)] text-[10px] uppercase">{l.kind}</span>
+                    {l.blocked && <span className="text-[11px] text-amber-600">Blocked</span>}
                   </div>
-                  <div className="text-[var(--lime-muted)] truncate">In: {l.inputPreview}</div>
-                  <div className="truncate">Out: {l.replyPreview}</div>
+                  <div className="text-[var(--lime-text-secondary)] truncate">{l.inputPreview}</div>
+                  <div className="truncate">{l.replyPreview}</div>
                 </div>
-                <span className="text-[10px] text-[var(--lime-muted)] shrink-0">
+                <span className="text-[11px] text-[var(--lime-text-secondary)] shrink-0">
                   {new Date(l.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>

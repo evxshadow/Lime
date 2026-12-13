@@ -49,31 +49,30 @@ export function ArtifactsView({ settings, refreshTick, onChangeArtifactsFolder }
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Header Bar */}
       <div className="px-6 py-4 border-b border-[var(--lime-border)] bg-[var(--lime-surface)] flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg font-bold tracking-tight">Artifacts</h1>
-          <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--lime-muted)]">
-            <span className="font-mono truncate max-w-[460px]">{settings.artifactsDir}</span>
+          <h1 className="font-serif-display text-xl font-medium">Artifacts</h1>
+          <div className="text-xs font-mono text-[var(--lime-text-secondary)] truncate max-w-[460px] mt-0.5">
+            {settings.artifactsDir}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             onClick={onChangeArtifactsFolder}
-            className="px-3 py-1.5 rounded-xl bg-lime-500/15 border border-lime-500/40 text-lime-300 hover:bg-lime-500/25 text-xs font-semibold flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] hover:border-[var(--lime-border-strong)] text-xs font-medium flex items-center gap-1.5"
           >
-            <FolderCog className="w-3.5 h-3.5" /> Select Folder
+            <FolderCog className="w-3.5 h-3.5" /> Change folder
           </button>
           <button
             onClick={() => void window.lime.openPath(settings.artifactsDir)}
-            className="px-3 py-1.5 rounded-xl bg-[var(--lime-surface-2)] border border-[var(--lime-border)] hover:border-lime-500/50 text-xs flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] hover:border-[var(--lime-border-strong)] text-xs flex items-center gap-1.5"
           >
-            <FolderOpen className="w-3.5 h-3.5" /> Open Folder
+            <FolderOpen className="w-3.5 h-3.5" /> Open
           </button>
           <button
             onClick={() => void load()}
-            className="p-2 rounded-xl bg-[var(--lime-surface-2)] border border-[var(--lime-border)] hover:border-lime-500/50"
+            className="p-2 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] hover:border-[var(--lime-border-strong)]"
             title="Refresh"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -81,52 +80,46 @@ export function ArtifactsView({ settings, refreshTick, onChangeArtifactsFolder }
         </div>
       </div>
 
-      {/* Filter Pills */}
-      <div className="px-6 py-2.5 border-b border-[var(--lime-border)] flex items-center gap-2">
+      <div className="px-6 py-2 border-b border-[var(--lime-border)] flex items-center gap-1.5 bg-[var(--lime-surface)]">
         {(['all', 'meeting', 'chat', 'whatsapp'] as const).map((key) => (
           <button
             key={key}
             onClick={() => setFilter(key)}
             className={`px-3 py-1 rounded-lg text-xs font-medium capitalize transition ${
               filter === key
-                ? 'bg-lime-500 text-[#0c110d] font-bold'
-                : 'bg-[var(--lime-surface)] border border-[var(--lime-border)] text-[var(--lime-muted)] hover:text-[var(--lime-text)]'
+                ? 'bg-[var(--lime-tan)] text-[var(--lime-text)]'
+                : 'text-[var(--lime-text-secondary)] hover:text-[var(--lime-text)] hover:bg-[var(--lime-tint)]'
             }`}
           >
             {key}
           </button>
         ))}
-        <span className="ml-auto text-xs text-[var(--lime-muted)]">{filtered.length} files</span>
+        <span className="ml-auto text-xs text-[var(--lime-text-secondary)]">{filtered.length} files</span>
       </div>
 
-      {/* Split View */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div className="w-80 border-r border-[var(--lime-border)] overflow-y-auto p-2 space-y-1 bg-[var(--lime-surface)]/50">
+        <div className="w-[290px] border-r border-[var(--lime-border)] overflow-y-auto p-2 space-y-1 bg-[var(--lime-surface)]">
           {filtered.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[var(--lime-muted)] leading-relaxed">
-              No artifacts in this folder yet. Saved meeting notes, `.docx` files, chat exports, and WhatsApp voice note transcripts appear here automatically.
-            </div>
+            <div className="p-6 text-center text-xs text-[var(--lime-text-secondary)]">No files in this folder.</div>
           ) : (
             filtered.map((item) => (
               <div
                 key={item.id}
                 onClick={() => setSelected(item)}
-                className={`p-3 rounded-xl cursor-pointer border transition ${
-                  selected?.id === item.id
-                    ? 'bg-lime-500/12 border-lime-500/40'
-                    : 'border-transparent hover:bg-[var(--lime-surface-2)]'
+                className={`p-3 rounded-[10px] cursor-pointer transition ${
+                  selected?.id === item.id ? 'bg-[var(--lime-tan)]' : 'hover:bg-[var(--lime-tint)]'
                 }`}
               >
                 <div className="flex items-center gap-2">
                   {item.kind === 'image' ? (
-                    <Image className="w-3.5 h-3.5 text-lime-400 shrink-0" />
+                    <Image className="w-3.5 h-3.5 text-[var(--lime-text-secondary)] shrink-0" />
                   ) : (
-                    <FileText className="w-3.5 h-3.5 text-lime-400 shrink-0" />
+                    <FileText className="w-3.5 h-3.5 text-[var(--lime-text-secondary)] shrink-0" />
                   )}
-                  <span className="text-xs font-semibold truncate">{item.name}</span>
+                  <span className="text-[13px] font-medium truncate">{item.name}</span>
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-[var(--lime-muted)] mt-1">
-                  <span className="truncate max-w-[160px]">{item.relativePath}</span>
+                <div className="flex items-center justify-between text-[11px] text-[var(--lime-text-secondary)] mt-1">
+                  <span className="truncate max-w-[170px]">{item.relativePath}</span>
                   <span>{fmtSize(item.sizeBytes)}</span>
                 </div>
               </div>
@@ -136,26 +129,26 @@ export function ArtifactsView({ settings, refreshTick, onChangeArtifactsFolder }
 
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {!selected ? (
-            <div className="h-full flex items-center justify-center text-xs text-[var(--lime-muted)]">
-              Select a file to preview.
+            <div className="h-full flex items-center justify-center text-xs text-[var(--lime-text-secondary)]">
+              Select a file.
             </div>
           ) : (
             <>
-              <div className="px-5 py-3 border-b border-[var(--lime-border)] flex items-center justify-between gap-2">
+              <div className="px-6 py-3 border-b border-[var(--lime-border)] bg-[var(--lime-surface)] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold truncate">{selected.name}</div>
-                  <div className="text-[11px] font-mono text-[var(--lime-muted)] truncate">{selected.absPath}</div>
+                  <div className="text-sm font-medium truncate">{selected.name}</div>
+                  <div className="text-[11px] font-mono text-[var(--lime-text-secondary)] truncate">{selected.absPath}</div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => void window.lime.openPath(selected.absPath)}
-                    className="px-2.5 py-1.5 rounded-lg bg-lime-500 text-[#0c110d] text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] text-xs font-medium flex items-center gap-1"
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> Open
                   </button>
                   <button
                     onClick={() => void window.lime.showInFolder(selected.absPath)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-surface-2)] border border-[var(--lime-border)] text-xs flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs flex items-center gap-1"
                   >
                     <FolderOpen className="w-3.5 h-3.5" /> Explorer
                   </button>
@@ -171,15 +164,12 @@ export function ArtifactsView({ settings, refreshTick, onChangeArtifactsFolder }
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{preview.content}</ReactMarkdown>
                     </div>
                   ) : (
-                    <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed">{preview.content}</pre>
+                    <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed max-w-3xl">{preview.content}</pre>
                   )
                 ) : (
-                  <div className="p-8 rounded-2xl bg-[var(--lime-surface)] border border-[var(--lime-border)] text-center max-w-md mx-auto">
-                    <FileText className="w-8 h-8 text-lime-400 mx-auto mb-2" />
-                    <div className="text-sm font-semibold">{selected.name}</div>
-                    <p className="text-xs text-[var(--lime-muted)] mt-1">
-                      Binary file ({fmtSize(selected.sizeBytes)}). Click Open to launch in Word or its default app.
-                    </p>
+                  <div className="p-6 rounded-xl bg-[var(--lime-surface)] border border-[var(--lime-border)] text-center max-w-sm mx-auto">
+                    <div className="text-sm font-medium">{selected.name}</div>
+                    <p className="text-xs text-[var(--lime-text-secondary)] mt-1">{fmtSize(selected.sizeBytes)}</p>
                   </div>
                 )}
               </div>

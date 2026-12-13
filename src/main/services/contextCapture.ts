@@ -54,13 +54,13 @@ export class ContextCaptureService {
       const display = screen.getDisplayNearestPoint(cursor);
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
-        thumbnailSize: { width: 1280, height: 720 },
+        thumbnailSize: { width: 960, height: 540 },
       });
       if (sources.length === 0) return null;
 
       const matched =
         sources.find((s) => String(s.display_id) === String(display.id)) ?? sources[0];
-      const jpeg = matched.thumbnail.toJPEG(82);
+      const jpeg = matched.thumbnail.toJPEG(70);
       if (!jpeg || jpeg.length === 0) return null;
 
       const filePath = path.join(this.captureDir, `cap-${idPrefix}.jpg`);

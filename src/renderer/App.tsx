@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Cpu,
   FolderOpen,
+  Home,
   MessageSquare,
-  Mic,
-  Power,
+  Moon,
   Radio,
   Settings,
   Smartphone,
+  Sun,
 } from 'lucide-react';
 import type { DictationRecord, GpuSystemStatus, LimeSettings, MeetingRecord } from '../shared/types';
 import { MeetingAudioEngine, VoiceCaptureEngine } from './audio/audioEngine';
@@ -18,7 +18,19 @@ import { MeetingsView } from './views/MeetingsView';
 import { SettingsView } from './views/SettingsView';
 import { WhatsAppView } from './views/WhatsAppView';
 
-type TabKey = 'home' | 'chats' | 'meetings' | 'artifacts' | 'whatsapp' | 'settings';
+type TabKey = 'home' | 'meetings' | 'chats' | 'artifacts' | 'whatsapp' | 'settings';
+
+function LimeLogoMark() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <circle cx="14" cy="14" r="12" fill="#BCEC70" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.85" />
+      <circle cx="14" cy="14" r="9.2" stroke="currentColor" strokeWidth="1" strokeOpacity="0.25" />
+      <line x1="14" y1="5.2" x2="14" y2="22.8" stroke="currentColor" strokeWidth="1" strokeOpacity="0.28" />
+      <line x1="6.4" y1="9.6" x2="21.6" y2="18.4" stroke="currentColor" strokeWidth="1" strokeOpacity="0.28" />
+      <line x1="21.6" y1="9.6" x2="6.4" y2="18.4" stroke="currentColor" strokeWidth="1" strokeOpacity="0.28" />
+    </svg>
+  );
+}
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('home');
@@ -42,12 +54,15 @@ export function App() {
   useEffect(() => {
     settingsRef.current = settings;
     if (!settings) return;
+    const isDark =
+      settings.theme === 'dark' ||
+      (settings.theme === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
     const root = document.documentElement;
-    if (settings.theme === 'light') root.classList.remove('dark');
-    else root.classList.add('dark');
+    root.dataset.theme = isDark ? 'dark' : 'light';
+    if (isDark) root.classList.add('dark');
+    else root.classList.remove('dark');
   }, [settings]);
 
-  // Initial load & live IPC subscriptions
   useEffect(() => {
     void window.lime.getSettings().then(setSettings);
     void window.lime.listOllamaModels().then(setModels);
@@ -80,6 +95,8 @@ export function App() {
           void beginVoiceCapture(ev.mode, ev.captureId);
         } else if (ev.action === 'stop') {
           void finishVoiceCapture(ev.mode, ev.captureId);
+        } else if (ev.action === 'cancel') {
+          void cancelVoiceCaptureLocal();
         }
       }),
       window.lime.onMeetingControl((ev) => {
@@ -94,6 +111,14 @@ export function App() {
     return () => unsubs.forEach((u) => u());
   }, []);
 
+  const cancelVoiceCaptureLocal = async () => {
+    activeCaptureRef.current = null;
+    setIsCapturingVoice(null);
+    if (voiceEngineRef.current.isRecording) {
+      await voiceEngineRef.current.stop().catch(() => undefined);
+    }
+  };
+
   const beginVoiceCapture = async (mode: 'dictate' | 'ask', captureId: string) => {
     if (voiceEngineRef.current.isRecording) return;
     activeCaptureRef.current = { captureId, mode };
@@ -103,11 +128,17 @@ export function App() {
     } catch {
       activeCaptureRef.current = null;
       setIsCapturingVoice(null);
+      await window.lime.cancelVoiceCapture();
     }
   };
 
   const finishVoiceCapture = async (mode?: 'dictate' | 'ask', captureId?: string) => {
-    if (!voiceEngineRef.current.isRecording) return;
+    if (!voiceEngineRef.current.isRecording) {
+      activeCaptureRef.current = null;
+      setIsCapturingVoice(null);
+      await window.lime.cancelVoiceCapture();
+      return;
+    }
     const cur = activeCaptureRef.current;
     const finalMode = mode ?? cur?.mode ?? 'dictate';
     const finalId = captureId || cur?.captureId || '';
@@ -115,7 +146,10 @@ export function App() {
     setIsCapturingVoice(null);
 
     const audio = await voiceEngineRef.current.stop();
-    if (audio.durationMs < 180) return;
+    if (audio.durationMs < 180) {
+      await window.lime.cancelVoiceCapture();
+      return;
+    }
 
     await window.lime.submitVoiceAudio({
       captureId: finalId,
@@ -164,19 +198,19 @@ export function App() {
 
   const handleOpenInChat = async (seedText: string, title?: string) => {
     if (!settings) return;
-    const conv = await window.lime.createConversation(title || 'New Chat', settings.chatModel);
-    await window.lime.sendChatMessage({
-      conversationId: conv.id,
-      content: `Use the following context and help me with follow-up questions:\n\n${seedText.slice(0, 14000)}`,
-      model: settings.chatModel,
-    });
+    const conv = await window.lime.createConversation(title || 'New chat', settings.chatModel);
     setActiveChatId(conv.id);
     setTab('chats');
+    void window.lime.sendChatMessage({
+      conversationId: conv.id,
+      content: `Context:\n\n${seedText.slice(0, 14000)}`,
+      model: settings.chatModel,
+    });
   };
 
   const handleChangeArtifactsFolder = async () => {
     if (!settings) return;
-    const picked = await window.lime.pickFolder('Select Artifacts Folder', settings.artifactsDir);
+    const picked = await window.lime.pickFolder('Artifacts Folder', settings.artifactsDir);
     if (picked) {
       await handleUpdateSettings({ artifactsDir: picked });
       setArtifactsTick((t) => t + 1);
@@ -185,84 +219,85 @@ export function App() {
 
   if (!settings) {
     return (
-      <div className="h-full flex items-center justify-center bg-[#0c0f0d] text-lime-400 text-xs font-mono">
-        Starting Lime...
+      <div className="h-full flex items-center justify-center bg-[var(--lime-bg)] text-[var(--lime-text-secondary)] text-xs">
+        Loading Lime...
       </div>
     );
   }
 
+  const isDark =
+    settings.theme === 'dark' ||
+    (settings.theme === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode; badge?: string }> = [
-    { key: 'home', label: 'Voice & Home', icon: <Mic className="w-4 h-4" /> },
-    { key: 'chats', label: 'Agent Chats', icon: <MessageSquare className="w-4 h-4" /> },
+    { key: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
     {
       key: 'meetings',
       label: 'Meetings',
       icon: <Radio className="w-4 h-4" />,
       badge: isRecordingMeeting ? 'REC' : undefined,
     },
+    { key: 'chats', label: 'Agent', icon: <MessageSquare className="w-4 h-4" /> },
     { key: 'artifacts', label: 'Artifacts', icon: <FolderOpen className="w-4 h-4" /> },
     { key: 'whatsapp', label: 'WhatsApp', icon: <Smartphone className="w-4 h-4" /> },
     { key: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
   return (
-    <div className="h-full flex flex-col bg-[var(--lime-bg)] text-[var(--lime-text)] overflow-hidden">
-      {/* Frameless Custom Titlebar */}
-      <header className="h-[38px] shrink-0 border-b border-[var(--lime-border)] bg-[var(--lime-surface)] flex items-center px-4 app-drag select-none">
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 rounded-full bg-gradient-to-br from-lime-400 to-lime-600 flex items-center justify-center text-[#0b100c] font-black text-[11px]">
-            L
+    <div className="h-full flex bg-[var(--lime-bg)] text-[var(--lime-text)] overflow-hidden">
+      {/* Left Sidebar matching Lemon's 240px surface rail */}
+      <aside className="w-[240px] shrink-0 border-r border-[var(--lime-border)] bg-[var(--lime-surface)] flex flex-col justify-between select-none">
+        <div>
+          {/* Top drag handle + brand mark */}
+          <div className="h-[52px] px-4 flex items-center gap-2.5 app-drag">
+            <div className="app-no-drag flex items-center gap-2.5">
+              <LimeLogoMark />
+              <span className="font-serif-display text-[19px] font-medium tracking-tight">Lime</span>
+            </div>
           </div>
-          <span className="text-xs font-bold tracking-wide">LIME</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-400 font-mono">
-            100% LOCAL
-          </span>
-        </div>
-        {gpuStatus?.activeJob && (
-          <div className="ml-4 flex items-center gap-1.5 text-[11px] text-lime-300">
-            <span className="w-2 h-2 rounded-full bg-lime-400 animate-pulse" />
-            <span>{gpuStatus.activeJob}</span>
-          </div>
-        )}
-      </header>
 
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Navigation Rail */}
-        <aside className="w-56 shrink-0 border-r border-[var(--lime-border)] bg-[var(--lime-surface)] flex flex-col justify-between p-2.5">
-          <nav className="space-y-1">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                onClick={() => setTab(item.key)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                  tab === item.key
-                    ? 'bg-lime-500/15 text-lime-400 border border-lime-500/35 font-semibold'
-                    : 'text-[var(--lime-muted)] hover:text-[var(--lime-text)] hover:bg-[var(--lime-surface-2)] border border-transparent'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.badge && (
-                  <span className="ml-auto px-1.5 py-0.5 rounded bg-red-500 text-white text-[9px] font-bold animate-pulse">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+          <nav className="px-3 pt-2 space-y-1">
+            {navItems.map((item) => {
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => setTab(item.key)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13.5px] transition ${
+                    active
+                      ? 'bg-[var(--lime-tan)] text-[var(--lime-text)] font-medium'
+                      : 'text-[var(--lime-text-secondary)] hover:text-[var(--lime-text)] hover:bg-[var(--lime-tint)]'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.badge && (
+                    <span className="ml-auto px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-semibold">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
+        </div>
 
-          {/* Live Dual-GPU Monitor Card */}
-          <div className="rounded-xl bg-[var(--lime-surface-2)] border border-[var(--lime-border)] p-3 space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-semibold">
-              <span className="flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-lime-400" /> Local GPUs
-              </span>
+        {/* Quiet GPU & Theme Footer */}
+        <div className="p-3 space-y-2.5">
+          {gpuStatus?.activeJob && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-accent-soft)] text-[11px] font-medium truncate">
+              {gpuStatus.activeJob}
+            </div>
+          )}
+
+          <div className="rounded-xl bg-[var(--lime-tint)] border border-[var(--lime-border)] p-3 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-[var(--lime-text-secondary)]">
+              <span className="font-medium text-[var(--lime-text)]">GPUs</span>
               <button
                 onClick={() => void window.lime.unloadGpuModels().then(setGpuStatus)}
-                className="text-[10px] px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-300 hover:bg-lime-500/25 flex items-center gap-1"
-                title="Immediately unload Ollama models from VRAM"
+                className="hover:text-[var(--lime-text)] underline underline-offset-2"
               >
-                <Power className="w-2.5 h-2.5" /> Unload
+                Unload
               </button>
             </div>
 
@@ -272,15 +307,15 @@ export function App() {
                   const pct = Math.min(100, Math.round((g.usedMib / Math.max(1, g.totalMib)) * 100));
                   return (
                     <div key={g.index} className="space-y-0.5">
-                      <div className="flex justify-between text-[10px] font-mono text-[var(--lime-muted)]">
+                      <div className="flex justify-between text-[10.5px] tabular-nums text-[var(--lime-text-secondary)]">
                         <span>GPU {g.index}</span>
                         <span>
                           {(g.usedMib / 1024).toFixed(1)} / {(g.totalMib / 1024).toFixed(0)} GB
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-black/30 overflow-hidden">
+                      <div className="h-1 rounded-full bg-[var(--lime-border-strong)] overflow-hidden">
                         <div
-                          className={`h-full transition-all ${pct > 80 ? 'bg-amber-400' : 'bg-lime-400'}`}
+                          className="h-full bg-[var(--lime-text)] transition-all"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -289,36 +324,50 @@ export function App() {
                 })}
               </div>
             ) : (
-              <div className="text-[10px] text-[var(--lime-muted)]">Reading nvidia-smi...</div>
+              <div className="text-[11px] text-[var(--lime-text-secondary)]">Idle</div>
             )}
 
-            <div className="text-[10px] text-[var(--lime-muted)] flex items-center justify-between pt-1 border-t border-[var(--lime-border)]">
-              <span>Ollama: {gpuStatus?.loadedOllamaModels.length ? `${gpuStatus.loadedOllamaModels.length} loaded` : 'Idle (0 VRAM)'}</span>
-              {gpuStatus?.comfyBusy && <span className="text-amber-400 font-semibold">Comfy Busy</span>}
+            <div className="pt-1.5 border-t border-[var(--lime-border)] flex items-center justify-between text-[11px] text-[var(--lime-text-secondary)]">
+              <span>
+                {gpuStatus?.loadedOllamaModels.length
+                  ? `${gpuStatus.loadedOllamaModels.length} loaded`
+                  : gpuStatus?.comfyBusy
+                    ? 'ComfyUI active'
+                    : '0 MB model VRAM'}
+              </span>
+              <button
+                onClick={() => void handleUpdateSettings({ theme: isDark ? 'light' : 'dark' })}
+                className="p-1 rounded-md hover:bg-[var(--lime-tan)] text-[var(--lime-text)]"
+                title={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
+                aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
+              >
+                {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
             </div>
           </div>
-        </aside>
+        </div>
+      </aside>
 
-        {/* Active View */}
-        <main className="flex-1 min-w-0 overflow-hidden">
+      {/* Main Content Area with quiet drag header */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <div className="h-[38px] shrink-0 app-drag" />
+        <main className="flex-1 min-h-0 overflow-hidden">
           {tab === 'home' && (
             <HomeView
               settings={settings}
+              isDark={isDark}
               dictations={dictations}
               isCapturingVoice={isCapturingVoice}
               isRecordingMeeting={isRecordingMeeting}
               onStartVoice={(m) => void handleManualVoiceStart(m)}
               onStopVoice={() => void finishVoiceCapture()}
+              onCancelVoice={() => {
+                void cancelVoiceCaptureLocal();
+                void window.lime.cancelVoiceCapture();
+              }}
+              onToggleAskScreen={() => void handleUpdateSettings({ askIncludeScreen: !settings.askIncludeScreen })}
               onToggleMeeting={() => (isRecordingMeeting ? void stopMeetingFlow() : void startMeetingFlow())}
               onOpenInChat={(text, title) => void handleOpenInChat(text, title)}
-            />
-          )}
-          {tab === 'chats' && (
-            <ChatsView
-              settings={settings}
-              models={models}
-              initialConversationId={activeChatId}
-              onArtifactSaved={() => setArtifactsTick((t) => t + 1)}
             />
           )}
           {tab === 'meetings' && (
@@ -328,6 +377,14 @@ export function App() {
               onStartMeeting={(title) => void startMeetingFlow(title, 'Manual')}
               onStopMeeting={() => void stopMeetingFlow()}
               onAskAboutMeeting={(title, body) => void handleOpenInChat(body, `Meeting: ${title}`)}
+            />
+          )}
+          {tab === 'chats' && (
+            <ChatsView
+              settings={settings}
+              models={models}
+              initialConversationId={activeChatId}
+              onArtifactSaved={() => setArtifactsTick((t) => t + 1)}
             />
           )}
           {tab === 'artifacts' && (
