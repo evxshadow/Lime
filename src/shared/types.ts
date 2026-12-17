@@ -231,6 +231,7 @@ export interface FloatingWidgetState {
   subtitle?: string;
   activeApp?: string | null;
   includeScreen?: boolean;
+  latched?: boolean;
   audioLevel?: number;
   micLevel?: number;
   systemLevel?: number;

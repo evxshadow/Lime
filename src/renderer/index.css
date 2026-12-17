@@ -15,6 +15,7 @@
     --lime-border: rgba(26, 26, 23, 0.085);
     --lime-border-strong: rgba(26, 26, 23, 0.16);
     --lime-active-nav: #f4fa90;
+    --lime-active-nav-text: #1a1a17;
     --lime-accent: #f4fa90;
     --lime-accent-hover: #eaf276;
     --lime-accent-soft: #f7fce0;
@@ -25,40 +26,41 @@
     --lime-scrollbar: rgba(26, 26, 23, 0.18);
     --lime-hero-veil: linear-gradient(
       to right,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(255, 255, 255, 0.80) 52%,
-      rgba(255, 255, 255, 0.14) 100%
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(255, 255, 255, 0.56) 46%,
+      rgba(255, 255, 255, 0.0) 84%
     );
   }
 
   [data-theme='dark'],
   .dark {
-    --lime-ground: #161614;
-    --lime-bg: #161614;
-    --lime-surface: #1d1d1a;
-    --lime-sidebar: #181816;
-    --lime-tint: #23231f;
-    --lime-tan: #2c2c27;
-    --lime-row-hover: rgba(251, 251, 237, 0.045);
-    --lime-text: #f5f5ee;
-    --lime-text-secondary: #a8a89a;
-    --lime-text-muted: #7f7f73;
-    --lime-border: rgba(251, 251, 237, 0.09);
-    --lime-border-strong: rgba(251, 251, 237, 0.17);
-    --lime-active-nav: #d9f378;
-    --lime-accent: #d9f378;
-    --lime-accent-hover: #e3f792;
-    --lime-accent-soft: rgba(217, 243, 120, 0.13);
-    --lime-you-turn: rgba(217, 243, 120, 0.08);
-    --lime-on-accent: #161614;
-    --lime-primary-bg: #f5f5ee;
-    --lime-primary-text: #161614;
-    --lime-scrollbar: rgba(251, 251, 237, 0.18);
+    --lime-ground: #1c1d20;
+    --lime-bg: #1c1d20;
+    --lime-surface: #232428;
+    --lime-sidebar: #18191c;
+    --lime-tint: #2a2b30;
+    --lime-tan: #33353b;
+    --lime-row-hover: rgba(255, 255, 255, 0.045);
+    --lime-text: #e4e4df;
+    --lime-text-secondary: #9c9ea6;
+    --lime-text-muted: #767880;
+    --lime-border: rgba(255, 255, 255, 0.08);
+    --lime-border-strong: rgba(255, 255, 255, 0.15);
+    --lime-active-nav: rgba(188, 236, 112, 0.16);
+    --lime-active-nav-text: #d4f28a;
+    --lime-accent: #a6d65e;
+    --lime-accent-hover: #b6e074;
+    --lime-accent-soft: rgba(166, 214, 94, 0.12);
+    --lime-you-turn: rgba(166, 214, 94, 0.07);
+    --lime-on-accent: #18191c;
+    --lime-primary-bg: #e4e4df;
+    --lime-primary-text: #18191c;
+    --lime-scrollbar: rgba(255, 255, 255, 0.18);
     --lime-hero-veil: linear-gradient(
       to right,
-      rgba(29, 29, 26, 0.96) 0%,
-      rgba(29, 29, 26, 0.80) 52%,
-      rgba(29, 29, 26, 0.20) 100%
+      rgba(28, 29, 32, 0.94) 0%,
+      rgba(28, 29, 32, 0.58) 46%,
+      rgba(28, 29, 32, 0.05) 86%
     );
   }
 

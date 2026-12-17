@@ -116,6 +116,7 @@ export class FloatingWidgetController {
     }
 
     this.applyModeBounds(next.mode, wasHidden || !this.win.isVisible());
+    this.win.setAlwaysOnTop(true, 'screen-saver');
     this.win.setIgnoreMouseEvents(false);
     this.win.webContents.send('widget:state', next);
     if (!this.win.isVisible()) {
@@ -169,9 +170,13 @@ export class FloatingWidgetController {
   private applyModeBounds(mode: FloatingWidgetMode, pickCursorDisplay: boolean): void {
     if (!this.win || this.win.isDestroyed()) return;
     try {
-      const display = pickCursorDisplay
-        ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-        : screen.getDisplayMatching(this.win.getBounds());
+      const isMeetingMode =
+        mode === 'meeting_prompt' || mode === 'meeting_recording' || mode === 'meeting_end_prompt';
+      const display = isMeetingMode
+        ? screen.getPrimaryDisplay()
+        : pickCursorDisplay
+          ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+          : screen.getDisplayMatching(this.win.getBounds());
       const target = this.boundsForMode(display, mode);
       const cur = this.win.getBounds();
       if (

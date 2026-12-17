@@ -7,11 +7,47 @@ import type { GpuLeaseManager } from './gpuManager';
 import type { OllamaService } from './ollamaService';
 import type { WhisperService } from './whisperService';
 
+export function stripMarkdownPreview(md: string): string {
+  return String(md ?? '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\*\*+/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[\s]*[-•*]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseDurationFromMarkdown(text: string): number {
+  const secParen = text.match(/Duration:\*?\*?\s*[^(]*\((\d+(?:\.\d+)?)s\)/i);
+  if (secParen?.[1]) return Number(secParen[1]);
+
+  const minSec = text.match(/Duration:\*?\*?\s*`?(?:(\d+)\s*h(?:r|rs|our|ours)?\s*)?(?:(\d+)\s*m(?:in|ins|inute|inutes)?\s*)?(?:(\d+)\s*s(?:ec|ecs|econd|econds)?)`?/i);
+  if (minSec && (minSec[1] || minSec[2] || minSec[3])) {
+    const h = Number(minSec[1] ?? 0);
+    const m = Number(minSec[2] ?? 0);
+    const s = Number(minSec[3] ?? 0);
+    const total = h * 3600 + m * 60 + s;
+    if (total > 0) return total;
+  }
+
+  const mmss = text.match(/Duration:\*?\*?\s*`?(\d{1,2}):(\d{2})(?::(\d{2}))?`?/i);
+  if (mmss) {
+    if (mmss[3] !== undefined) {
+      return Number(mmss[1]) * 3600 + Number(mmss[2]) * 60 + Number(mmss[3]);
+    }
+    return Number(mmss[1]) * 60 + Number(mmss[2]);
+  }
+  return 0;
+}
+
 export function syncMeetingsFromDirectory(
   store: LimeStore,
   meetingsDir: string
 ): { imported: number; restored: number; archivedOrphans: number; meetings: MeetingRecord[] } {
-  const archivedOrphans = store.archiveOrphanedMeetings();
+  const archivedOrphans = store.archiveOrphanedMeetings() + store.archiveWrapperMeetings();
   let imported = 0;
   let restored = 0;
 
@@ -19,6 +55,8 @@ export function syncMeetingsFromDirectory(
     const entries = fs.readdirSync(meetingsDir, { withFileTypes: true });
     for (const ent of entries) {
       if (!ent.isDirectory()) continue;
+      if (/^(meetings|chats|whatsapp)$/i.test(ent.name) || /^00_master/i.test(ent.name)) continue;
+
       const folderPath = path.join(meetingsDir, ent.name);
       let files: string[] = [];
       try {
@@ -55,17 +93,18 @@ export function syncMeetingsFromDirectory(
       if (notesMdPath && fs.existsSync(notesMdPath)) {
         try {
           const md = fs.readFileSync(notesMdPath, 'utf8');
-          const tldrM = md.match(/##\s*TL;?DR[^\n]*\n([\s\S]*?)(?:\n##\s|$)/i);
-          summaryTldr = tldrM ? tldrM[1].trim().slice(0, 600) : md.slice(0, 300);
+          durationSec = parseDurationFromMarkdown(md);
+          const tldrM = md.match(/##\s*TL;?DR[^\n]*\n([\s\S]*?)(?:\n---|\n##\s|$)/i);
+          const rawPreview = tldrM ? tldrM[1].trim() : md;
+          summaryTldr = stripMarkdownPreview(rawPreview).slice(0, 600);
         } catch {
           // ignore
         }
       }
-      if (transcriptMdPath && fs.existsSync(transcriptMdPath)) {
+      if (durationSec <= 0 && transcriptMdPath && fs.existsSync(transcriptMdPath)) {
         try {
           const tx = fs.readFileSync(transcriptMdPath, 'utf8');
-          const durM = tx.match(/Duration:\*?\*?\s*[^(]*\((\d+(?:\.\d+)?)s\)/i);
-          if (durM?.[1]) durationSec = Number(durM[1]);
+          durationSec = parseDurationFromMarkdown(tx);
         } catch {
           // ignore
         }
@@ -131,6 +170,7 @@ export class MeetingPipelineService {
   private getSettings: () => LimeSettings;
   private onMeetingUpdated: (meeting: MeetingRecord) => void;
   private onNotify: (title: string, subtitle: string, tone?: 'lime' | 'warn' | 'error') => void;
+  private activeAborts = new Map<string, AbortController>();
 
   constructor(deps: {
     store: LimeStore;
@@ -235,6 +275,10 @@ export class MeetingPipelineService {
         stageMessage: `Generating Notes & Summary (${settings.notesModel})...`,
       });
 
+      const ctrl = new AbortController();
+      this.activeAborts.get(meetingId)?.abort();
+      this.activeAborts.set(meetingId, ctrl);
+
       const { notesMd, tldr, speakerMap, suggestedTitle, modelUsed } = await this.ollama.generateMeetingNotes({
         title: meeting.title,
         dateStr: humanDate,
@@ -244,7 +288,10 @@ export class MeetingPipelineService {
         transcriptFileName,
         speakers: wRes.speakers,
         userNotes: meeting.userNotes,
+        signal: ctrl.signal,
       });
+
+      if (ctrl.signal.aborted) return this.store.getMeeting(meetingId);
 
       const isGenericTitle = /^(Manual|Zoom|Teams|Meet|Discord|WhatsApp|Meeting) Call \(/i.test(meeting.title);
       const finalTitle = isGenericTitle && suggestedTitle ? suggestedTitle : meeting.title;
@@ -258,8 +305,15 @@ export class MeetingPipelineService {
         await exportMarkdownToDocx(notesMd, docxPath);
       }
 
-      // Mirror notes into user's configured Artifacts folder so it shows up immediately in Artifacts tab
-      if (settings.artifactsDir && path.resolve(settings.artifactsDir) !== path.resolve(folderPath)) {
+      // Mirror notes into configured Artifacts folder ONLY when distinct from Meetings directory (prevents recursive Meetings subfolder)
+      const resolvedArtifacts = settings.artifactsDir ? path.resolve(settings.artifactsDir).toLowerCase() : '';
+      const resolvedMeetings = settings.meetingsDir ? path.resolve(settings.meetingsDir).toLowerCase() : '';
+      const isSameOrInsideMeetings =
+        !resolvedArtifacts ||
+        resolvedArtifacts === resolvedMeetings ||
+        resolvedArtifacts.startsWith(resolvedMeetings + path.sep);
+
+      if (settings.artifactsDir && !isSameOrInsideMeetings && path.resolve(settings.artifactsDir) !== path.resolve(folderPath)) {
         try {
           const destDir = path.join(settings.artifactsDir, 'Meetings');
           fs.mkdirSync(destDir, { recursive: true });
@@ -295,7 +349,7 @@ export class MeetingPipelineService {
         notesMdPath,
         docxPath,
         speakerMap,
-        summaryTldr: tldr,
+        summaryTldr: stripMarkdownPreview(tldr),
         summaryModel: modelUsed,
         errorMessage: null,
       });
@@ -304,6 +358,9 @@ export class MeetingPipelineService {
       return doneRecord;
     } catch (err) {
       await this.gpu.unloadAllModels();
+      if (this.activeAborts.get(meetingId)?.signal.aborted) {
+        return this.store.getMeeting(meetingId);
+      }
       const message = err instanceof Error ? err.message : String(err);
       const failed = emit({
         status: 'error',
@@ -312,7 +369,30 @@ export class MeetingPipelineService {
       });
       this.onNotify('Meeting Processing Failed', message.slice(0, 120), 'error');
       return failed;
+    } finally {
+      this.activeAborts.delete(meetingId);
     }
+  }
+
+  /**
+   * Cancels an active rewrite / summary generation job cleanly and frees VRAM.
+   */
+  async cancelMeetingProcessing(meetingId: string): Promise<MeetingRecord | null> {
+    this.activeAborts.get(meetingId)?.abort();
+    this.activeAborts.delete(meetingId);
+    const m = this.store.getMeeting(meetingId);
+    if (!m) return null;
+    await this.gpu.unloadAllModels().catch(() => undefined);
+    const hasNotes = Boolean(m.notesMdPath && fs.existsSync(m.notesMdPath));
+    const hasTx = Boolean(m.transcriptMdPath && fs.existsSync(m.transcriptMdPath));
+    const reverted = this.store.updateMeeting(meetingId, {
+      status: hasNotes || hasTx ? 'done' : 'error',
+      stageMessage: null,
+      errorMessage: hasNotes || hasTx ? null : 'Cancelled by user',
+    });
+    if (reverted) this.onMeetingUpdated(reverted);
+    this.onNotify('Cancelled', 'Stopped meeting processing & freed GPUs', 'warn');
+    return reverted;
   }
 
   /**
@@ -325,6 +405,10 @@ export class MeetingPipelineService {
     if (!meeting.transcriptMdPath || !fs.existsSync(meeting.transcriptMdPath)) {
       return this.processMeeting(meetingId);
     }
+
+    const ctrl = new AbortController();
+    this.activeAborts.get(meetingId)?.abort();
+    this.activeAborts.set(meetingId, ctrl);
 
     const settings = this.getSettings();
     const emit = (patch: Parameters<LimeStore['updateMeeting']>[1]): MeetingRecord => {
@@ -354,7 +438,10 @@ export class MeetingPipelineService {
         speakers,
         userNotes: meeting.userNotes,
         modelOverride: model,
+        signal: ctrl.signal,
       });
+
+      if (ctrl.signal.aborted) return this.store.getMeeting(meetingId);
 
       const notesPath =
         meeting.notesMdPath ||
@@ -378,7 +465,7 @@ export class MeetingPipelineService {
         notesMdPath: notesPath,
         docxPath,
         speakerMap: Object.keys(speakerMap).length > 0 ? speakerMap : meeting.speakerMap,
-        summaryTldr: tldr,
+        summaryTldr: stripMarkdownPreview(tldr),
         summaryModel: modelUsed,
         errorMessage: null,
       });
@@ -386,10 +473,17 @@ export class MeetingPipelineService {
       return done;
     } catch (err) {
       await this.gpu.unloadAllModels();
+      if (ctrl.signal.aborted) {
+        return this.store.getMeeting(meetingId);
+      }
       const message = err instanceof Error ? err.message : String(err);
       const failed = emit({ status: 'error', stageMessage: null, errorMessage: message });
       this.onNotify('Summary Rewrite Failed', message.slice(0, 120), 'error');
       return failed;
+    } finally {
+      if (this.activeAborts.get(meetingId) === ctrl) {
+        this.activeAborts.delete(meetingId);
+      }
     }
   }
 

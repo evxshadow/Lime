@@ -64,7 +64,7 @@ export function keycodeToName(keycode: number): string {
 }
 
 export function shouldLatchOnRelease(mode: HotkeyMode, heldMs: number): boolean {
-  return mode === 'hold' && heldMs < 260;
+  return mode === 'hold' && heldMs < 360;
 }
 
 function effectiveModifiers(ev: UiohookKeyboardEvent, heldMods?: Set<number>) {
@@ -181,6 +181,7 @@ export class HotkeyService {
   private heldMods = new Set<number>();
   private onTriggerStart: (kind: 'dictate' | 'ask') => void;
   private onTriggerStop: (kind: 'dictate' | 'ask') => void;
+  private onTriggerLatched?: (kind: 'dictate' | 'ask') => void;
   private onTriggerCancel?: () => void;
 
   private pendingRecord: {
@@ -194,6 +195,7 @@ export class HotkeyService {
     callbacks: {
       onTriggerStart: (kind: 'dictate' | 'ask') => void;
       onTriggerStop: (kind: 'dictate' | 'ask') => void;
+      onTriggerLatched?: (kind: 'dictate' | 'ask') => void;
       onTriggerCancel?: () => void;
     }
   ) {
@@ -202,6 +204,7 @@ export class HotkeyService {
     this.mode = settings.hotkeyMode;
     this.onTriggerStart = callbacks.onTriggerStart;
     this.onTriggerStop = callbacks.onTriggerStop;
+    this.onTriggerLatched = callbacks.onTriggerLatched;
     this.onTriggerCancel = callbacks.onTriggerCancel;
   }
 
@@ -324,8 +327,9 @@ export class HotkeyService {
       if (spec.keycodes.includes(ev.keycode) || isRequiredModifierReleased(spec, ev.keycode)) {
         const heldMs = Date.now() - this.activeStartedAtMs;
         if (shouldLatchOnRelease(this.mode, heldMs)) {
-          // Quick tap or Lemokey L3 QMK macro pulse (<260ms): latch open until pressed again, ✓ clicked, or Esc
+          // Quick tap or Lemokey L3 QMK macro pulse (<360ms): latch open until pressed again, ✓ clicked, or Esc
           this.latched = true;
+          this.onTriggerLatched?.(this.activeKind);
           return;
         }
         const prev = this.activeKind;

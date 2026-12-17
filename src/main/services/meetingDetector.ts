@@ -16,6 +16,7 @@ export const MEETING_APPS: Record<string, string> = {
   'discord.exe': 'Discord',
   'whatsapp.exe': 'WhatsApp',
   'whatsapp.root.exe': 'WhatsApp',
+  'phoneexperiencehost.exe': 'Phone Link',
 };
 
 const BROWSER_APPS: Record<string, string> = {
@@ -110,7 +111,7 @@ export class MeetingDetectorService {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (enabled && !this.pollTimer) {
-      this.pollTimer = setInterval(() => void this.poll(), 2500);
+      this.pollTimer = setInterval(() => void this.poll(), 1500);
     } else if (!enabled && this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
@@ -191,12 +192,12 @@ export class MeetingDetectorService {
       this.detectedAppName = candidate.displayName;
       this.clearConfirm();
 
-      // 3-second debounce to avoid brief mic probes triggering false popups
+      // 1.5-second debounce so call notifications appear promptly without false positives
       this.confirmTimer = setTimeout(() => {
         if (!this.isRecording && this.detectedProcess === candidate.processName) {
           this.callbacks.onMeetingDetected(candidate.displayName, candidate.processName);
         }
-      }, 3000);
+      }, 1500);
     } catch {
       // ignore transient reg query failure
     }

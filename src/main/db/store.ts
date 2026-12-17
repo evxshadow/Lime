@@ -321,6 +321,18 @@ export class LimeStore {
       .run(scope).changes;
   }
 
+  archiveDictation(id: string): void {
+    this.db.prepare('UPDATE dictations SET archived = 1 WHERE id = ?').run(id);
+  }
+
+  archiveEmptyDictations(): number {
+    return this.db
+      .prepare(
+        "UPDATE dictations SET archived = 1 WHERE COALESCE(archived, 0) = 0 AND TRIM(COALESCE(transcript, '')) = '' AND TRIM(COALESCE(response, '')) = ''"
+      )
+      .run().changes;
+  }
+
   recordTrackedApp(appName: string | null | undefined): void {
     const clean = (appName ?? '').trim();
     if (!clean || /^lime$/i.test(clean) || /^unknown$/i.test(clean)) return;
@@ -528,6 +540,14 @@ export class LimeStore {
     return count;
   }
 
+  archiveWrapperMeetings(): number {
+    return this.db
+      .prepare(
+        "UPDATE meetings SET archived = 1 WHERE COALESCE(archived, 0) = 0 AND LOWER(TRIM(title)) IN ('meetings', 'chats', 'whatsapp') AND duration_sec <= 0"
+      )
+      .run().changes;
+  }
+
   upsertImportedMeeting(input: {
     title: string;
     appName: string;
@@ -547,10 +567,11 @@ export class LimeStore {
       const wasArchived = match.archived;
       const updated = this.updateMeeting(match.id, {
         archived: false,
+        durationSec: match.durationSec > 0 ? match.durationSec : input.durationSec,
         transcriptMdPath: input.transcriptMdPath ?? match.transcriptMdPath,
         notesMdPath: input.notesMdPath ?? match.notesMdPath,
         docxPath: input.docxPath ?? match.docxPath,
-        summaryTldr: match.summaryTldr ?? input.summaryTldr,
+        summaryTldr: input.summaryTldr ?? match.summaryTldr,
       })!;
       return { record: updated, kind: wasArchived ? 'restored' : 'existing' };
     }

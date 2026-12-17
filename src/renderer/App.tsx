@@ -229,6 +229,12 @@ export function App() {
     if (selectedMeetingId === meetingId) setSelectedMeetingId(null);
   };
 
+  const handleArchiveDictation = async (id: string) => {
+    await window.lime.archiveDictation(id);
+    setDictations((prev) => prev.filter((d) => d.id !== id));
+    refreshStats();
+  };
+
   const handleClearHome = async (scope: 'all' | 'dictate' | 'ask' | 'meetings') => {
     if (scope === 'meetings') {
       await window.lime.clearMeetingsView();
@@ -335,7 +341,7 @@ export function App() {
                 }}
                 className={`app-no-drag w-full flex items-center gap-[11px] px-3 py-[9px] rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer ${
                   tab === 'home'
-                    ? 'bg-[var(--lime-active-nav)] text-[#1a1a17]'
+                    ? 'bg-[var(--lime-active-nav)] text-[var(--lime-active-nav-text)]'
                     : 'text-[var(--lime-text-secondary)] hover:bg-[var(--lime-row-hover)] hover:text-[var(--lime-text)]'
                 }`}
               >
@@ -351,7 +357,7 @@ export function App() {
                 }}
                 className={`app-no-drag w-full flex items-center gap-[11px] px-3 py-[9px] rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer ${
                   tab === 'meetings'
-                    ? 'bg-[var(--lime-active-nav)] text-[#1a1a17]'
+                    ? 'bg-[var(--lime-active-nav)] text-[var(--lime-active-nav-text)]'
                     : 'text-[var(--lime-text-secondary)] hover:bg-[var(--lime-row-hover)] hover:text-[var(--lime-text)]'
                 }`}
               >
@@ -375,7 +381,7 @@ export function App() {
                   }}
                   className={`app-no-drag w-full flex items-center gap-[11px] px-3 py-[9px] rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer ${
                     tab === 'personalization'
-                      ? 'bg-[var(--lime-active-nav)] text-[#1a1a17]'
+                      ? 'bg-[var(--lime-active-nav)] text-[var(--lime-active-nav-text)]'
                       : 'text-[var(--lime-text-secondary)] hover:bg-[var(--lime-row-hover)] hover:text-[var(--lime-text)]'
                   }`}
                 >
@@ -420,7 +426,7 @@ export function App() {
                   }}
                   className={`app-no-drag w-full flex items-center gap-[11px] px-3 py-[9px] rounded-[10px] text-[13.5px] font-medium transition-colors cursor-pointer ${
                     tab === 'settings'
-                      ? 'bg-[var(--lime-active-nav)] text-[#1a1a17]'
+                      ? 'bg-[var(--lime-active-nav)] text-[var(--lime-active-nav-text)]'
                       : 'text-[var(--lime-text-secondary)] hover:bg-[var(--lime-row-hover)] hover:text-[var(--lime-text)]'
                   }`}
                 >
@@ -558,6 +564,8 @@ export function App() {
                 setSelectedMeetingId(id);
                 setTab('meetings');
               }}
+              onArchiveDictation={(id) => void handleArchiveDictation(id)}
+              onArchiveMeeting={(id) => void handleArchiveMeeting(id)}
               onClearHistory={(scope) => void handleClearHome(scope)}
               onLoadMeetingsFromFolder={() => void handleSyncMeetings()}
               onOpenPersonalization={(sub) => openPersonalization(sub)}
@@ -568,6 +576,7 @@ export function App() {
             <MeetingsView
               settings={settings}
               models={models}
+              gpuStatus={gpuStatus}
               meetings={meetings}
               selectedId={selectedMeetingId}
               onSelectId={setSelectedMeetingId}

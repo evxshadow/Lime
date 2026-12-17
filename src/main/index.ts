@@ -86,8 +86,8 @@ function isDarkTheme(theme: LimeSettings['theme']): boolean {
 
 function applyWindowTheme(win: BrowserWindow, theme: LimeSettings['theme']): void {
   const dark = isDarkTheme(theme);
-  const bg = dark ? '#161614' : '#ffffff';
-  const symbol = dark ? '#f5f5ee' : '#1a1a17';
+  const bg = dark ? '#1c1d20' : '#ffffff';
+  const symbol = dark ? '#e4e4df' : '#1a1a17';
   win.setBackgroundColor(bg);
   if (typeof win.setTitleBarOverlay === 'function') {
     win.setTitleBarOverlay({ color: bg, symbolColor: symbol, height: 38 });
@@ -106,11 +106,11 @@ function createMainWindow(): void {
     minHeight: 640,
     title: 'Lime',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: dark ? '#161614' : '#ffffff',
+    backgroundColor: dark ? '#1c1d20' : '#ffffff',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: dark ? '#161614' : '#ffffff',
-      symbolColor: dark ? '#f5f5ee' : '#1a1a17',
+      color: dark ? '#1c1d20' : '#ffffff',
+      symbolColor: dark ? '#e4e4df' : '#1a1a17',
       height: 38,
     },
     webPreferences: {
@@ -207,6 +207,24 @@ function registerIpcHandlers(): void {
     return res.canceled ? null : res.filePaths[0] ?? null;
   });
 
+  ipcMain.handle(
+    'dialog:pickFile',
+    async (
+      _ev,
+      title?: string,
+      defaultPath?: string,
+      filters?: Array<{ name: string; extensions: string[] }>
+    ) => {
+      const res = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+        title: title || 'Select File',
+        defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined,
+        filters,
+        properties: ['openFile'],
+      });
+      return res.canceled ? null : res.filePaths[0] ?? null;
+    }
+  );
+
   ipcMain.handle('dialog:pickFiles', async (_ev, title?: string) => {
     const res = await dialog.showOpenDialog(mainWindow ?? undefined!, {
       title: title || 'Attach Files',
@@ -248,7 +266,9 @@ function registerIpcHandlers(): void {
     voiceGeneration += 1;
     hotkeys.forceReset();
     activeCaptureIds.clear();
-    floating.setState({ mode: 'hidden' });
+    if (floating.getState().mode !== 'meeting_recording') {
+      floating.setState({ mode: 'hidden' });
+    }
     sendMain('voice:capture-trigger', { action: 'cancel', mode: 'ask', captureId: '' });
   };
 
@@ -328,6 +348,7 @@ function registerIpcHandlers(): void {
 
         if (!transcript) {
           floating.showToast('No speech detected', 'Hold the hotkey while speaking', 'warn', 2800);
+          return null;
         } else if (payload.mode === 'dictate') {
           if (settings.applyWritingStyleToDictation) {
             transcript = await ollama.polishDictation(transcript, snap?.appName ?? null);
@@ -407,6 +428,7 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('voice:listDictations', (_ev, limit = 60) => store.listDictations(limit));
+  ipcMain.handle('voice:archiveOne', (_ev, id: string) => store.archiveDictation(id));
   ipcMain.handle('voice:clearDictations', (_ev, scope?: 'all' | 'dictate' | 'ask') =>
     store.archiveDictations(scope ?? 'all')
   );
@@ -606,6 +628,10 @@ function registerIpcHandlers(): void {
     return store.getMeeting(meetingId);
   });
 
+  ipcMain.handle('meeting:cancelProcessing', async (_ev, meetingId: string) => {
+    return meetingPipeline.cancelMeetingProcessing(meetingId);
+  });
+
   ipcMain.handle(
     'meeting:updateMeta',
     (_ev, meetingId: string, patch: { title?: string; project?: string | null; userNotes?: string }) => {
@@ -797,6 +823,8 @@ function bootstrap(): void {
   const userData = app.getPath('userData');
   store = new LimeStore(path.join(userData, 'lime.db'), os.homedir());
   store.archiveOrphanedMeetings();
+  store.archiveEmptyDictations();
+  store.archiveWrapperMeetings();
   store.seedTrackedAppsFromHistory();
   const settings = store.getSettings();
 
@@ -876,9 +904,17 @@ function bootstrap(): void {
       activeCaptureIds.delete(mode);
       sendMain('voice:capture-trigger', { action: 'stop', mode, captureId });
     },
+    onTriggerLatched: (_mode) => {
+      const cur = floating.getState();
+      if (cur.mode === 'listening_dictate' || cur.mode === 'listening_ask') {
+        floating.setState({ ...cur, latched: true });
+      }
+    },
     onTriggerCancel: () => {
       activeCaptureIds.clear();
-      floating.setState({ mode: 'hidden' });
+      if (floating.getState().mode !== 'meeting_recording') {
+        floating.setState({ mode: 'hidden' });
+      }
       sendMain('voice:capture-trigger', { action: 'cancel', mode: 'ask', captureId: '' });
     },
   });

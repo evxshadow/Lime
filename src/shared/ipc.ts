@@ -21,6 +21,11 @@ export interface LimeApi {
   getSettings(): Promise<LimeSettings>;
   updateSettings(patch: Partial<LimeSettings>): Promise<LimeSettings>;
   pickFolder(title?: string, defaultPath?: string): Promise<string | null>;
+  pickFile(
+    title?: string,
+    defaultPath?: string,
+    filters?: Array<{ name: string; extensions: string[] }>
+  ): Promise<string | null>;
   pickFiles(title?: string): Promise<ChatAttachment[]>;
   openPath(absPath: string): Promise<void>;
   showInFolder(absPath: string): Promise<void>;
@@ -42,6 +47,7 @@ export interface LimeApi {
     durationMs: number;
   }): Promise<DictationRecord | null>;
   listDictations(limit?: number): Promise<DictationRecord[]>;
+  archiveDictation(id: string): Promise<void>;
   clearDictations(scope?: 'all' | 'dictate' | 'ask'): Promise<number>;
   getDashboardStats(): Promise<DashboardStats>;
   pasteText(text: string): Promise<boolean>;
@@ -85,6 +91,7 @@ export interface LimeApi {
   stopMeetingRecording(meetingId?: string): Promise<MeetingRecord | null>;
   reprocessMeeting(meetingId: string): Promise<MeetingRecord | null>;
   rewriteMeetingSummary(meetingId: string, model: string): Promise<MeetingRecord | null>;
+  cancelMeetingProcessing(meetingId: string): Promise<MeetingRecord | null>;
   updateMeetingMeta(
     meetingId: string,
     patch: { title?: string; project?: string | null; userNotes?: string }

@@ -309,6 +309,7 @@ export class OllamaService {
     speakers: string[];
     userNotes?: string;
     modelOverride?: string;
+    signal?: AbortSignal;
   }): Promise<{
     notesMd: string;
     tldr: string;
@@ -329,7 +330,7 @@ export class OllamaService {
           params.transcriptMd.slice(-14_000);
 
     const userNotesSection = params.userNotes?.trim()
-      ? `\nUSER LIVE NOTES (fold directly into Key Discussion Points & Decisions where helpful):\n${params.userNotes.trim()}\n`
+      ? `\nUSER LIVE NOTES (fold directly into Key Discussion Points & Follow-Up where helpful):\n${params.userNotes.trim()}\n`
       : '';
 
     const prompt = `You are writing calm, executive-grade, shareable meeting notes from a local transcript.
@@ -337,33 +338,34 @@ export class OllamaService {
 Meeting Context: ${params.title} | ${params.dateStr} | ${params.durationLabel} | ${params.appName}
 Detected Speaker Labels: ${params.speakers.join(', ') || 'SPEAKER_00'}
 ${userNotesSection}
-STRICT FORMATTING RULES:
-1. Keep the notes clean, readable, and shareable. Never include coaching scores or robotic filler.
-2. Start line 1 with an HTML comment containing a concise, descriptive 4-7 word title:
-   <!-- TITLE: Concise Descriptive Call Title -->
-3. DO NOT repeat a top document header or metadata bullet block (Date/Duration/Transcript links are shown in the UI chrome already).
-4. Write naturally using people's real names when clear from the call (or "You" / speaker label cleanly). NEVER begin every bullet with "[04:26] SPEAKER_01:" timestamps! Group clearly by topic.
-5. Output ONLY clean Markdown using EXACTLY these sections:
+STRICT FORMATTING RULES (match this clean structure closely):
+1. Keep the notes crisp, factual, and shareable. Never include coaching scores or filler.
+2. Start line 1 with an HTML comment containing a concise, descriptive 4-7 word call title:
+   <!-- TITLE: Company / Person Intro Call -->
+3. Output clean Markdown using EXACTLY these sections:
 
-## TLDR
-- Write 2-3 crisp sentences summarizing the outcome and core context.
-- **Vibe Check:** 1 short line describing the call tone and next-step posture.
+- **Date:** ${params.dateStr}
+- **Duration:** \`${params.durationLabel}\`
+- **Full Transcript:** ${params.transcriptFileName}
 
-## Key Discussion Points
-### [Topic Heading]
-- **Takeaway:** One clear takeaway sentence.
-- Concrete factual bullets covering figures, constraints, and viewpoints.
+## Verified Speaker Map
+- **Real Name (\`SPEAKER_00\`)** — Company or role if stated (or keep label cleanly).
 
-## Decisions
-- Bullet each explicit decision (or "_No explicit decisions reached._").
+## TL;DR (Executive Summary)
+- **Outcome:** One sharp sentence summarizing the result.
+- **Core Signal:** One concrete bullet with key numbers, constraints, or alignment.
+- **Next Step:** Relationship status or follow-up posture.
 
-## Action Items
-- Concrete next steps with owner and timing if stated (or "_No specific action items assigned._").
+## Detailed Call Points & Key Insights
+### 1. Topic Heading (\`00:00 – 03:15\`)
+- **Point Label:** Specific factual bullet using real speaker names naturally (NEVER prefix every bullet with "[04:26] SPEAKER_01:").
+### 2. Next Topic Heading (\`03:15 – ...\`)
+- Concrete bullets covering numbers, sites, timelines, and objections.
 
-## Open Questions
-- Unresolved questions or follow-ups (or "_No open questions noted._").
+## Follow-Up / Action Items
+- **Owner Name:** Specific next step (or "_No immediate follow-up required._").
 
-6. At the very end, append a hidden speaker tag mapping any identified names cleanly (omit unidentified labels):
+4. At the very end, append a hidden speaker tag mapping identified names cleanly (omit unidentified labels):
    <!-- SPEAKERS: SPEAKER_00=Real Name; SPEAKER_01=Real Name -->
 
 ---
@@ -374,6 +376,7 @@ ${transcriptForPrompt}`;
       this.chat({
         model,
         messages: [{ role: 'user', content: prompt }],
+        signal: params.signal,
       })
     );
 

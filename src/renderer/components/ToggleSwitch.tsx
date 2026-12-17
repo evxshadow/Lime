@@ -20,13 +20,13 @@ export function ToggleSwitch({ checked, onChange, ariaLabel, disabled = false }:
         disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'
       } ${
         checked
-          ? 'bg-[var(--lime-active-nav)] border-[var(--lime-border-strong)]'
+          ? 'bg-[var(--lime-accent)] border-[var(--lime-border-strong)]'
           : 'bg-[var(--lime-tan)] border-[var(--lime-border)]'
       }`}
     >
       <span
         className={`inline-block size-[16px] rounded-full shadow-sm transition-transform duration-200 ${
-          checked ? 'translate-x-[20px] bg-[#1a1a17]' : 'translate-x-[2px] bg-white dark:bg-[#a8a89a]'
+          checked ? 'translate-x-[20px] bg-[#18191c]' : 'translate-x-[2px] bg-white dark:bg-[#a8aab2]'
         }`}
       />
     </button>

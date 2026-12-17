@@ -22,11 +22,12 @@ import {
   Users,
   Video,
 } from 'lucide-react';
-import type { LimeSettings, MeetingRecord } from '../../shared/types';
+import type { GpuSystemStatus, LimeSettings, MeetingRecord } from '../../shared/types';
 
 interface MeetingsViewProps {
   settings: LimeSettings;
   models: string[];
+  gpuStatus: GpuSystemStatus | null;
   meetings: MeetingRecord[];
   selectedId: string | null;
   onSelectId: (id: string | null) => void;
@@ -36,6 +37,19 @@ interface MeetingsViewProps {
   onArchiveMeeting: (id: string) => void;
   onSyncFromFolder: () => void;
   onUpdateSettings: (patch: Partial<LimeSettings>) => void;
+}
+
+function cleanPreviewText(raw: string): string {
+  return raw
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\*\*+/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[-•*\s]+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function fmtChipDur(sec: number): string {
@@ -133,6 +147,7 @@ function TranscriptTurnsView({ raw, speakerMap }: { raw: string; speakerMap: Rec
 export function MeetingsView({
   settings,
   models,
+  gpuStatus,
   meetings,
   selectedId,
   onSelectId,
@@ -158,6 +173,7 @@ export function MeetingsView({
   const [showSpeakerEditor, setShowSpeakerEditor] = useState(false);
   const [speakerDraft, setSpeakerDraft] = useState<Record<string, string>>({});
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [pendingRewriteModel, setPendingRewriteModel] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ meeting: MeetingRecord; x: number; y: number } | null>(null);
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
@@ -259,11 +275,18 @@ export function MeetingsView({
     setNewProjectOpen(false);
   };
 
-  const handleRewriteWithModel = async (model: string) => {
+  const requestRewriteWithModel = (model: string) => {
     if (!selected) return;
     setModelMenuOpen(false);
+    setPendingRewriteModel(model);
+  };
+
+  const handleConfirmRewrite = async () => {
+    if (!selected || !pendingRewriteModel) return;
+    const chosen = pendingRewriteModel;
+    setPendingRewriteModel(null);
     setDetailTab('summary');
-    await window.lime.rewriteMeetingSummary(selected.id, model);
+    await window.lime.rewriteMeetingSummary(selected.id, chosen);
   };
 
   const handleExportDocx = async () => {
@@ -494,7 +517,7 @@ export function MeetingsView({
                           <button
                             key={m}
                             type="button"
-                            onClick={() => void handleRewriteWithModel(m)}
+                            onClick={() => requestRewriteWithModel(m)}
                             className="w-full px-3 py-2 text-left text-[12px] flex items-center justify-between hover:bg-[var(--lime-row-hover)] cursor-pointer"
                           >
                             <span className="truncate font-mono">{m}</span>
@@ -616,14 +639,30 @@ export function MeetingsView({
             {/* Main Content Body */}
             <div className="pt-7">
               {selected.status === 'processing' && detailTab !== 'notes' ? (
-                <div className="rounded-[14px] border border-[var(--lime-border)] bg-[var(--lime-tint)] px-5 py-4 flex items-center gap-3 max-w-lg">
-                  <span className="size-4 rounded-full border-2 border-[var(--lime-border-strong)] border-t-[var(--lime-text)] animate-spin shrink-0" />
-                  <div>
-                    <div className="text-[13px] font-medium">Lime is working locally</div>
-                    <div className="text-[12px] text-[var(--lime-text-secondary)]">
-                      {selected.stageMessage || 'Transcribing & formatting notes...'}
+                <div className="rounded-[14px] border border-[var(--lime-border)] bg-[var(--lime-tint)] px-5 py-4 flex items-center justify-between gap-4 max-w-xl">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="size-4 rounded-full border-2 border-[var(--lime-border-strong)] border-t-[var(--lime-text)] animate-spin shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium flex items-center gap-2">
+                        <span>Lime is working locally</span>
+                        {(gpuStatus?.queueDepth ?? 0) > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--lime-surface)] border border-[var(--lime-border)] text-[10.5px] font-mono text-[var(--lime-text-secondary)]">
+                            {gpuStatus!.queueDepth} queued
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[12px] text-[var(--lime-text-secondary)] truncate">
+                        {selected.stageMessage || 'Transcribing & formatting notes...'}
+                      </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => void window.lime.cancelMeetingProcessing(selected.id)}
+                    className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium shrink-0 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                 </div>
               ) : selected.status === 'error' && detailTab !== 'notes' ? (
                 <div className="p-4 rounded-[14px] bg-red-500/10 border border-red-500/25 text-[12.5px] max-w-xl">
@@ -662,6 +701,42 @@ export function MeetingsView({
             </div>
           </div>
         </div>
+
+        {/* Confirm Rewrite Modal */}
+        {pendingRewriteModel && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-[2px]"
+            onClick={() => setPendingRewriteModel(null)}
+          >
+            <div
+              className="w-[400px] rounded-[20px] border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] p-6 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="font-serif-display text-[19px] font-medium">Rewrite meeting summary?</h3>
+              <p className="text-[13px] leading-relaxed text-[var(--lime-text-secondary)]">
+                Lime will regenerate the Summary and <span className="font-mono">.docx</span> using{' '}
+                <strong className="font-mono text-[var(--lime-text)]">{pendingRewriteModel}</strong> without touching your
+                transcript or original recording.
+              </p>
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingRewriteModel(null)}
+                  className="px-4 py-1.5 rounded-full border border-[var(--lime-border)] text-[12.5px] font-medium hover:bg-[var(--lime-row-hover)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmRewrite()}
+                  className="px-4 py-1.5 rounded-full bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] text-[12.5px] font-medium cursor-pointer"
+                >
+                  Rewrite summary
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -825,7 +900,7 @@ export function MeetingsView({
                                 PROCESSING
                               </span>
                             ) : isLive ? (
-                              <span className="px-2 py-0.5 rounded-md bg-[var(--lime-active-nav)] font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[#1a1a17]">
+                              <span className="px-2 py-0.5 rounded-md bg-[var(--lime-active-nav)] font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[var(--lime-active-nav-text)]">
                                 LIVE · {fmtTimer(liveElapsedSec)}
                               </span>
                             ) : (
@@ -850,7 +925,7 @@ export function MeetingsView({
                             </p>
                           ) : m.summaryTldr ? (
                             <p className="mt-1.5 text-[12.5px] leading-[1.5] text-[var(--lime-text-secondary)] line-clamp-2">
-                              {m.summaryTldr.replace(/^[-•*\s]+/gm, '')}
+                              {cleanPreviewText(m.summaryTldr)}
                             </p>
                           ) : null}
                         </div>

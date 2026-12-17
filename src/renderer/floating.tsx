@@ -104,6 +104,11 @@ function FloatingOverlay() {
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium">{state.mode === 'listening_ask' ? 'Ask' : 'Dictating'}</span>
+                {state.latched && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-white/12 text-[9.5px] font-medium text-[#fbfbed]/80">
+                    Latched
+                  </span>
+                )}
                 {state.mode === 'listening_ask' && state.includeScreen && (
                   <span className="inline-flex items-center gap-1 px-1.5 rounded bg-white/10 text-[10px] text-[#bcec70]">
                     <Monitor className="w-2.5 h-2.5" /> Screen

@@ -47,9 +47,22 @@ interface HomeViewProps {
   onToggleAskScreen: () => void;
   onToggleMeeting: () => void;
   onOpenMeeting: (meetingId: string) => void;
+  onArchiveDictation: (id: string) => void;
+  onArchiveMeeting: (id: string) => void;
   onClearHistory: (scope: FilterTab) => void;
   onLoadMeetingsFromFolder: () => void;
   onOpenPersonalization: (sub: PersonalizationTab) => void;
+}
+
+function cleanPreviewText(raw: string): string {
+  return raw
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\*\*+/g, '')
+    .replace(/^[-•*\s]+/gm, '')
+    .trim();
 }
 
 const TONE_LABELS: Record<WritingTonePreset, string> = {
@@ -113,6 +126,8 @@ export function HomeView({
   onToggleAskScreen,
   onToggleMeeting,
   onOpenMeeting,
+  onArchiveDictation,
+  onArchiveMeeting,
   onClearHistory,
   onLoadMeetingsFromFolder,
   onOpenPersonalization,
@@ -123,6 +138,13 @@ export function HomeView({
   const [railExpanded, setRailExpanded] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [itemMenu, setItemMenu] = useState<{
+    kind: 'dictation' | 'meeting';
+    id: string;
+    copyText?: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const greeting = useMemo(() => resolveGreeting(), []);
 
@@ -202,7 +224,10 @@ export function HomeView({
   ];
 
   return (
-    <div className="h-full overflow-y-auto px-8 pt-6 pb-12 lg:px-14">
+    <div
+      className="h-full overflow-y-auto px-8 pt-6 pb-12 lg:px-14"
+      onMouseDown={() => itemMenu && setItemMenu(null)}
+    >
       <div className="max-w-6xl mx-auto flex items-start gap-8">
         {/* Main Column */}
         <div className="min-w-0 flex-1 flex flex-col">
@@ -305,7 +330,7 @@ export function HomeView({
                     onClick={onToggleAskScreen}
                     className={`inline-flex h-[32px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium border transition cursor-pointer ${
                       settings.askIncludeScreen
-                        ? 'bg-[var(--lime-active-nav)] border-[var(--lime-border-strong)] text-[#1a1a17]'
+                        ? 'bg-[var(--lime-active-nav)] border-[var(--lime-border-strong)] text-[var(--lime-active-nav-text)]'
                         : 'bg-[var(--lime-surface)]/85 border-[var(--lime-border)] text-[var(--lime-text-secondary)] hover:text-[var(--lime-text)]'
                     }`}
                     title="Include screen screenshot in Ask"
@@ -441,18 +466,35 @@ export function HomeView({
                           <div
                             key={`m-${m.id}`}
                             onClick={() => onOpenMeeting(m.id)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setItemMenu({ kind: 'meeting', id: m.id, x: e.clientX, y: e.clientY });
+                            }}
                             className="group relative px-2 py-4 border-b border-[var(--lime-border)] hover:bg-[var(--lime-row-hover)] rounded-[10px] transition-colors cursor-pointer"
                           >
                             <div className="flex items-center justify-between text-[11.5px] text-[var(--lime-text-muted)] mb-1">
                               <span>
                                 {m.appName} · Meeting{m.project ? ` · ${m.project}` : ''}
                               </span>
-                              <span>{timeLabel}</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onArchiveMeeting(m.id);
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 size-6 inline-flex items-center justify-center rounded-full bg-[var(--lime-surface)] border border-[var(--lime-border)] text-[var(--lime-text-muted)] hover:text-red-500 cursor-pointer"
+                                  title="Remove from list (keeps files)"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                                <span>{timeLabel}</span>
+                              </div>
                             </div>
                             <div className="text-[13.5px] font-semibold text-[var(--lime-text)]">{m.title}</div>
                             {m.summaryTldr && (
                               <p className="mt-1 text-[13px] text-[var(--lime-text-secondary)] line-clamp-2 leading-[1.55]">
-                                {m.summaryTldr.replace(/^[-•*\s]+/gm, '')}
+                                {cleanPreviewText(m.summaryTldr)}
                               </p>
                             )}
                             <span className="inline-block mt-1.5 text-[11.5px] text-[var(--lime-text-muted)] group-hover:text-[var(--lime-text)]">
@@ -472,6 +514,10 @@ export function HomeView({
                       return (
                         <div
                           key={`d-${d.id}`}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setItemMenu({ kind: 'dictation', id: d.id, copyText: targetText, x: e.clientX, y: e.clientY });
+                          }}
                           className="group relative px-2 py-4 border-b border-[var(--lime-border)] hover:bg-[var(--lime-row-hover)] rounded-[10px] transition-colors"
                         >
                           <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--lime-text-muted)] mb-1.5">
@@ -495,6 +541,15 @@ export function HomeView({
                                 >
                                   <Clipboard className="w-2.5 h-2.5" />
                                   Paste
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onArchiveDictation(d.id)}
+                                  className="size-6 inline-flex items-center justify-center rounded-full bg-[var(--lime-surface)] border border-[var(--lime-border)] text-[var(--lime-text-muted)] hover:text-red-500 cursor-pointer"
+                                  title="Remove item"
+                                  aria-label="Remove item"
+                                >
+                                  <Trash2 className="w-2.5 h-2.5" />
                                 </button>
                               </div>
                               <span>{timeLabel}</span>
@@ -640,6 +695,56 @@ export function HomeView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Right-Click Item Context Menu */}
+      {itemMenu && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.min(itemMenu.x, window.innerWidth - 190),
+            top: Math.min(itemMenu.y, window.innerHeight - 160),
+          }}
+          className="w-44 rounded-[14px] border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] shadow-xl py-1.5 z-50"
+        >
+          {itemMenu.kind === 'dictation' && itemMenu.copyText && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopy(itemMenu.id, itemMenu.copyText!);
+                  setItemMenu(null);
+                }}
+                className="w-full px-3.5 py-2 text-left text-[12.5px] flex items-center gap-2 hover:bg-[var(--lime-row-hover)] cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" /> Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void window.lime.pasteText(itemMenu.copyText!);
+                  setItemMenu(null);
+                }}
+                className="w-full px-3.5 py-2 text-left text-[12.5px] flex items-center gap-2 hover:bg-[var(--lime-row-hover)] cursor-pointer"
+              >
+                <Clipboard className="w-3.5 h-3.5" /> Paste
+              </button>
+              <div className="my-1 border-t border-[var(--lime-border)]" />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (itemMenu.kind === 'dictation') onArchiveDictation(itemMenu.id);
+              else onArchiveMeeting(itemMenu.id);
+              setItemMenu(null);
+            }}
+            className="w-full px-3.5 py-2 text-left text-[12.5px] text-red-500 flex items-center gap-2 hover:bg-red-500/10 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Remove from list
+          </button>
         </div>
       )}
     </div>

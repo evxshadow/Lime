@@ -127,6 +127,14 @@ export function SettingsView({
     if (picked) onUpdateSettings({ [field]: picked });
   };
 
+  const pickExeFile = async (field: 'ollamaPath' | 'pythonPath', title: string) => {
+    const picked = await window.lime.pickFile(title, settings[field], [
+      { name: 'Executables', extensions: ['exe'] },
+      { name: 'All files', extensions: ['*'] },
+    ]);
+    if (picked) onUpdateSettings({ [field]: picked });
+  };
+
   const handleRecordHotkey = async (field: 'dictateHotkey' | 'askHotkey') => {
     setRecordingField(field);
     try {
@@ -431,16 +439,30 @@ export function SettingsView({
                 <input
                   value={settings.ollamaPath}
                   onChange={(e) => onUpdateSettings({ ollamaPath: e.target.value })}
-                  className="h-8 w-72 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
+                  className="h-8 w-64 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
                 />
+                <button
+                  type="button"
+                  onClick={() => void pickExeFile('ollamaPath', 'Select Ollama Executable')}
+                  className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium cursor-pointer"
+                >
+                  Browse
+                </button>
               </SettingRow>
 
               <SettingRow label="Python Whisper venv">
                 <input
                   value={settings.pythonPath}
                   onChange={(e) => onUpdateSettings({ pythonPath: e.target.value })}
-                  className="h-8 w-72 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
+                  className="h-8 w-64 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
                 />
+                <button
+                  type="button"
+                  onClick={() => void pickExeFile('pythonPath', 'Select Python Whisper Executable')}
+                  className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium cursor-pointer"
+                >
+                  Browse
+                </button>
               </SettingRow>
             </CardGroup>
           </div>

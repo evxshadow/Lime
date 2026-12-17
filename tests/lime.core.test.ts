@@ -14,7 +14,11 @@ import {
   parseMeetingNotesOutput,
   resolveWritingStyleCategory,
 } from '../src/main/services/ollamaService';
-import { syncMeetingsFromDirectory } from '../src/main/services/meetingPipeline';
+import {
+  parseDurationFromMarkdown,
+  stripMarkdownPreview,
+  syncMeetingsFromDirectory,
+} from '../src/main/services/meetingPipeline';
 import { ArtifactsService } from '../src/main/services/artifactsService';
 import { exportMarkdownToDocx } from '../src/main/services/docxExporter';
 import { shouldSuppressToast } from '../src/main/services/floatingWindow';
@@ -319,9 +323,9 @@ describe('Artifacts, Docx Exporter & Hotkey Parser', () => {
     expect(rawKey.keycodes).toEqual([91]);
   });
 
-  it('latches short tap/macro pulses in hold mode and stops long holds', () => {
+  it('latches short tap/macro pulses in hold mode (<360ms) and stops long holds', () => {
     expect(shouldLatchOnRelease('hold', 80)).toBe(true);
-    expect(shouldLatchOnRelease('hold', 259)).toBe(true);
+    expect(shouldLatchOnRelease('hold', 350)).toBe(true);
     expect(shouldLatchOnRelease('hold', 500)).toBe(false);
     expect(shouldLatchOnRelease('toggle', 80)).toBe(false);
   });
@@ -500,6 +504,82 @@ describe('Personalization Prompts, Clean Summary Parsing & Folder Sync', () => {
       const res2 = syncMeetingsFromDirectory(store, meetingsDir);
       expect(res2.restored).toBe(1);
       expect(store.listMeetings()).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Lime v2.1 Polish Guards (Markdown Previews, Duration, Wrapper Skip, Blank Dictations)', () => {
+  it('parses human durations and strips raw markdown from previews', () => {
+    expect(parseDurationFromMarkdown('- **Duration:** `9 min 36 sec`')).toBe(576);
+    expect(parseDurationFromMarkdown('- **Duration:** 09:48 (588.7s)')).toBeCloseTo(588.7, 1);
+    expect(stripMarkdownPreview('- **Outcome:** Friendly **pass for now** due to `API`')).toBe(
+      'Outcome: Friendly pass for now due to API'
+    );
+  });
+
+  it('skips wrapper folders like Meetings and imports partner call duration cleanly', () => {
+    const dir = makeTempDir('lime-wrap-');
+    const meetingsDir = path.join(dir, 'Meetings');
+    const wrapperDir = path.join(meetingsDir, 'Meetings');
+    const realDir = path.join(meetingsDir, '2026-12-17_1130_Partner_Intro_Call');
+    fs.mkdirSync(wrapperDir, { recursive: true });
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.writeFileSync(path.join(wrapperDir, '2026-12-17_1131_Manual_Call_Notes.md'), '## TL;DR\nMirror copy', 'utf8');
+    fs.writeFileSync(
+      path.join(realDir, 'Partner_Intro_Call_Notes_and_Summary.md'),
+      '- **Duration:** `9 min 36 sec`\n\n## TL;DR (Executive Summary)\n- **Outcome:** Friendly **pass** on API.',
+      'utf8'
+    );
+
+    const store = new LimeStore(path.join(dir, 'lime.db'), dir);
+    try {
+      const res = syncMeetingsFromDirectory(store, meetingsDir);
+      expect(res.imported).toBe(1);
+      const list = store.listMeetings();
+      expect(list).toHaveLength(1);
+      expect(list[0].title).toBe('Partner Intro Call');
+      expect(list[0].durationSec).toBe(576);
+      expect(list[0].summaryTldr).toBe('Outcome: Friendly pass on API.');
+    } finally {
+      store.close();
+    }
+  });
+
+  it('archives individual dictations and cleans up blank dictation rows safely', () => {
+    const dir = makeTempDir('lime-dic-clean-');
+    const store = new LimeStore(path.join(dir, 'lime.db'), dir);
+    try {
+      const keep = store.addDictation({
+        mode: 'dictate',
+        activeApp: 'brave',
+        windowTitle: null,
+        screenshotPath: null,
+        transcript: 'Keep this message',
+        response: null,
+        pasted: true,
+        durationMs: 1200,
+        language: 'en',
+      });
+      store.addDictation({
+        mode: 'dictate',
+        activeApp: 'Lime',
+        windowTitle: null,
+        screenshotPath: null,
+        transcript: '   ',
+        response: null,
+        pasted: false,
+        durationMs: 500,
+        language: 'en',
+      });
+
+      const emptyCleaned = store.archiveEmptyDictations();
+      expect(emptyCleaned).toBe(1);
+      expect(store.listDictations().map((d) => d.id)).toEqual([keep.id]);
+
+      store.archiveDictation(keep.id);
+      expect(store.listDictations()).toHaveLength(0);
     } finally {
       store.close();
     }
