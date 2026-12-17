@@ -1,8 +1,102 @@
 import fs from 'node:fs';
-import type { ChatAttachment, ChatMessage, LimeSettings } from '../../shared/types';
+import type { ChatAttachment, ChatMessage, LimeSettings, WritingCategory } from '../../shared/types';
+import { sanitizeSpeakerName } from '../db/store';
 import type { GpuLeaseManager } from './gpuManager';
 
 const OLLAMA_URL = 'http://127.0.0.1:11434';
+
+export function resolveWritingStyleCategory(settings: LimeSettings, activeApp: string | null): WritingCategory {
+  if (!activeApp) return 'other';
+  const norm = activeApp.trim().toLowerCase();
+  for (const [k, cat] of Object.entries(settings.appStyleMap ?? {})) {
+    const key = k.trim().toLowerCase();
+    if (!key) continue;
+    if (norm === key || norm.includes(key) || key.includes(norm)) {
+      return cat;
+    }
+  }
+  return 'other';
+}
+
+const PRESET_TONE_GUIDANCE: Record<string, string> = {
+  formal: 'formal, structured, complete grammar, no slang',
+  casual: 'casual, friendly, concise, natural conversational phrasing',
+  very_casual: 'very casual, relaxed, short sentences, lowercase/chill where natural',
+};
+
+export function buildPersonalizationSystemBlock(settings: LimeSettings, activeApp: string | null): string {
+  const category = resolveWritingStyleCategory(settings, activeApp);
+  const styleCfg = settings.writingStyles?.[category];
+  const lines: string[] = [];
+  if (styleCfg) {
+    const guidance =
+      styleCfg.preset === 'custom' && styleCfg.customPrompt?.trim()
+        ? `custom (${styleCfg.customPrompt.trim()})`
+        : PRESET_TONE_GUIDANCE[styleCfg.preset] || PRESET_TONE_GUIDANCE.casual;
+    lines.push(`Writing Style for ${category}${activeApp ? ` (${activeApp})` : ''}: ${guidance}.`);
+  }
+  const enabledRules = (settings.customInstructions ?? []).filter((r) => r.enabled && r.text.trim());
+  if (enabledRules.length > 0) {
+    lines.push('Custom Instructions from the user (always follow):');
+    for (const r of enabledRules) {
+      lines.push(`- ${r.text.trim()}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function parseMeetingNotesOutput(
+  raw: string,
+  speakers: string[]
+): {
+  notesMd: string;
+  tldr: string;
+  speakerMap: Record<string, string>;
+  suggestedTitle: string | null;
+} {
+  let suggestedTitle: string | null = null;
+  const titleMatch = raw.match(/<!--\s*TITLE:\s*(.+?)\s*-->/i);
+  if (titleMatch?.[1]) {
+    const cleanTitle = titleMatch[1].replace(/["'*`]+/g, '').trim().slice(0, 90);
+    if (cleanTitle.length >= 3) suggestedTitle = cleanTitle;
+  }
+
+  const speakerMap: Record<string, string> = {};
+  const speakersTagMatch = raw.match(/<!--\s*SPEAKERS:\s*([\s\S]*?)-->/i);
+  if (speakersTagMatch?.[1]) {
+    const pairs = speakersTagMatch[1].split(/[;\n]+/);
+    for (const p of pairs) {
+      const eq = p.match(/(SPEAKER_\d+)\s*=\s*(.+)/i);
+      if (eq?.[1] && eq?.[2]) {
+        const cleaned = sanitizeSpeakerName(eq[2]);
+        if (cleaned && !/^(unknown|unidentified|speaker_\d+)$/i.test(cleaned)) {
+          speakerMap[eq[1].toUpperCase()] = cleaned;
+        }
+      }
+    }
+  }
+
+  for (const spk of speakers) {
+    if (speakerMap[spk]) continue;
+    const m1 = raw.match(new RegExp(`${spk}\\s*[:—-]\\s*([^\\n(]+)`, 'i'));
+    const m2 = raw.match(new RegExp(`\\*\\*([^*(]+)\\(${spk}\\)\\*\\*`, 'i'));
+    const candidate = sanitizeSpeakerName(m2?.[1] ?? m1?.[1] ?? '');
+    if (candidate && !/^(unknown|unidentified|speaker_\d+)$/i.test(candidate)) {
+      speakerMap[spk] = candidate;
+    }
+  }
+
+  // Strip hidden metadata HTML comments from visible Markdown
+  const notesMd = raw
+    .replace(/<!--\s*TITLE:[\s\S]*?-->\s*/gi, '')
+    .replace(/\s*<!--\s*SPEAKERS:[\s\S]*?-->/gi, '')
+    .trim();
+
+  const tldrMatch = notesMd.match(/##\s*TL;?DR[^\n]*\n([\s\S]*?)(?:\n##\s|$)/i);
+  const tldr = tldrMatch ? tldrMatch[1].trim().slice(0, 600) : notesMd.slice(0, 300);
+
+  return { notesMd, tldr, speakerMap, suggestedTitle };
+}
 
 export interface OllamaChatOptions {
   model: string;
@@ -113,14 +207,21 @@ export class OllamaService {
       (contextParts.length > 0 ? `[Desktop Context]\n${contextParts.join('\n')}\n\n` : '') +
       `[Spoken Request]\n${params.transcript}`;
 
+    const personalBlock = buildPersonalizationSystemBlock(settings, params.activeApp);
+    const systemPrompt = [
+      'You are Lime, a fast, sharp local Windows voice assistant. Answer concisely and directly. If the user asks to draft or rewrite text, output clean ready-to-paste text without filler preambles.',
+      personalBlock,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
     return this.gpu.runWithLease(`Voice AI (${model})`, () =>
       this.chat({
         model,
         messages: [
           {
             role: 'system',
-            content:
-              'You are Lime, a fast, sharp local Windows voice assistant. Answer concisely and directly. If the user asks to draft or rewrite text, output clean ready-to-paste text without filler preambles.',
+            content: systemPrompt,
           },
           {
             role: 'user',
@@ -130,6 +231,27 @@ export class OllamaService {
         ],
       })
     );
+  }
+
+  async polishDictation(text: string, activeApp: string | null): Promise<string> {
+    const settings = this.getSettings();
+    const personalBlock = buildPersonalizationSystemBlock(settings, activeApp);
+    if (!personalBlock || !text.trim()) return text;
+    const model = settings.fastModel;
+    const polished = await this.gpu.runWithLease(`Polish (${model})`, () =>
+      this.chat({
+        model,
+        messages: [
+          {
+            role: 'system',
+            content:
+              `Rewrite the user's dictated message to match their writing style while preserving exact meaning, numbers, names, and intent. Return ONLY the rewritten text.\n\n${personalBlock}`,
+          },
+          { role: 'user', content: text },
+        ],
+      })
+    );
+    return polished || text;
   }
 
   async runConversationTurn(params: {
@@ -185,9 +307,17 @@ export class OllamaService {
     transcriptMd: string;
     transcriptFileName: string;
     speakers: string[];
-  }): Promise<{ notesMd: string; tldr: string; speakerMap: Record<string, string> }> {
+    userNotes?: string;
+    modelOverride?: string;
+  }): Promise<{
+    notesMd: string;
+    tldr: string;
+    speakerMap: Record<string, string>;
+    suggestedTitle: string | null;
+    modelUsed: string;
+  }> {
     const settings = this.getSettings();
-    const model = settings.notesModel || settings.chatModel;
+    const model = params.modelOverride || settings.notesModel || settings.chatModel;
 
     // Truncate extremely long transcripts safely while keeping start + end intact
     const maxChars = 48_000;
@@ -198,60 +328,56 @@ export class OllamaService {
           '\n\n[... middle excerpt trimmed for context window ...]\n\n' +
           params.transcriptMd.slice(-14_000);
 
-    const prompt = `You are generating clean, shareable meeting notes from a local transcript.
+    const userNotesSection = params.userNotes?.trim()
+      ? `\nUSER LIVE NOTES (fold directly into Key Discussion Points & Decisions where helpful):\n${params.userNotes.trim()}\n`
+      : '';
 
-Meeting Title: ${params.title}
-Date: ${params.dateStr}
-Duration: ${params.durationLabel}
-Source App: ${params.appName}
-Transcript File: ${params.transcriptFileName}
+    const prompt = `You are writing calm, executive-grade, shareable meeting notes from a local transcript.
+
+Meeting Context: ${params.title} | ${params.dateStr} | ${params.durationLabel} | ${params.appName}
 Detected Speaker Labels: ${params.speakers.join(', ') || 'SPEAKER_00'}
+${userNotesSection}
+STRICT FORMATTING RULES:
+1. Keep the notes clean, readable, and shareable. Never include coaching scores or robotic filler.
+2. Start line 1 with an HTML comment containing a concise, descriptive 4-7 word title:
+   <!-- TITLE: Concise Descriptive Call Title -->
+3. DO NOT repeat a top document header or metadata bullet block (Date/Duration/Transcript links are shown in the UI chrome already).
+4. Write naturally using people's real names when clear from the call (or "You" / speaker label cleanly). NEVER begin every bullet with "[04:26] SPEAKER_01:" timestamps! Group clearly by topic.
+5. Output ONLY clean Markdown using EXACTLY these sections:
 
-STRICT RULES:
-1. Keep the notes clean, professional, and shareable. Never include personal coaching, performance scores, or speculation.
-2. Infer real participant names for SPEAKER_00, SPEAKER_01, etc. ONLY if clearly stated in introductions or context; otherwise keep the speaker label.
-3. Output clean Markdown using EXACTLY these sections:
-# ${params.title} — Notes & Summary
-- **Date:** ${params.dateStr}
-- **Duration:** ${params.durationLabel}
-- **Full Transcript:** ${params.transcriptFileName}
+## TLDR
+- Write 2-3 crisp sentences summarizing the outcome and core context.
+- **Vibe Check:** 1 short line describing the call tone and next-step posture.
 
-## Verified Speaker Map
-- List each speaker label mapped to name/role if known.
+## Key Discussion Points
+### [Topic Heading]
+- **Takeaway:** One clear takeaway sentence.
+- Concrete factual bullets covering figures, constraints, and viewpoints.
 
-## TL;DR (Executive Summary)
-- 3 to 5 crisp, high-signal bullets covering outcomes, decisions, and key numbers.
+## Decisions
+- Bullet each explicit decision (or "_No explicit decisions reached._").
 
-## Detailed Call Points & Key Insights
-- Group by topic with timestamps [MM:SS] and speaker attribution.
+## Action Items
+- Concrete next steps with owner and timing if stated (or "_No specific action items assigned._").
 
-## Follow-Up / Action Items
-- Concrete next steps with owners and deadlines if mentioned.
+## Open Questions
+- Unresolved questions or follow-ups (or "_No open questions noted._").
+
+6. At the very end, append a hidden speaker tag mapping any identified names cleanly (omit unidentified labels):
+   <!-- SPEAKERS: SPEAKER_00=Real Name; SPEAKER_01=Real Name -->
 
 ---
 TRANSCRIPT:
 ${transcriptForPrompt}`;
 
-    const notesMd = await this.gpu.runWithLease(`Meeting Notes (${model})`, () =>
+    const raw = await this.gpu.runWithLease(`Meeting Notes (${model})`, () =>
       this.chat({
         model,
         messages: [{ role: 'user', content: prompt }],
       })
     );
 
-    // Extract TL;DR section for quick list card preview
-    const tldrMatch = notesMd.match(/##\s*TL;DR[^\n]*\n([\s\S]*?)(?:\n##\s|$)/i);
-    const tldr = tldrMatch ? tldrMatch[1].trim().slice(0, 600) : notesMd.slice(0, 300);
-
-    // Parse simple speaker map lines like "- SPEAKER_00: User" or "- **User (SPEAKER_00)**"
-    const speakerMap: Record<string, string> = {};
-    for (const spk of params.speakers) {
-      const m1 = notesMd.match(new RegExp(`${spk}\\s*[:—-]\\s*([^\\n(]+)`, 'i'));
-      const m2 = notesMd.match(new RegExp(`\\*\\*([^*(]+)\\(${spk}\\)\\*\\*`, 'i'));
-      if (m2?.[1]) speakerMap[spk] = m2[1].trim();
-      else if (m1?.[1]) speakerMap[spk] = m1[1].trim();
-    }
-
-    return { notesMd, tldr, speakerMap };
+    const parsed = parseMeetingNotesOutput(raw, params.speakers);
+    return { ...parsed, modelUsed: model };
   }
 }

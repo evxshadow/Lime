@@ -4,6 +4,7 @@ import type {
   ChatAttachment,
   ChatConversation,
   ChatMessage,
+  DashboardStats,
   DictationRecord,
   FloatingWidgetState,
   GpuSystemStatus,
@@ -41,6 +42,8 @@ export interface LimeApi {
     durationMs: number;
   }): Promise<DictationRecord | null>;
   listDictations(limit?: number): Promise<DictationRecord[]>;
+  clearDictations(scope?: 'all' | 'dictate' | 'ask'): Promise<number>;
+  getDashboardStats(): Promise<DashboardStats>;
   pasteText(text: string): Promise<boolean>;
   copyText(text: string): Promise<void>;
   onCaptureTrigger(
@@ -81,6 +84,19 @@ export interface LimeApi {
   appendMeetingAudio(pcm16: ArrayBuffer, micRms?: number, sysRms?: number): Promise<{ success: boolean }>;
   stopMeetingRecording(meetingId?: string): Promise<MeetingRecord | null>;
   reprocessMeeting(meetingId: string): Promise<MeetingRecord | null>;
+  rewriteMeetingSummary(meetingId: string, model: string): Promise<MeetingRecord | null>;
+  updateMeetingMeta(
+    meetingId: string,
+    patch: { title?: string; project?: string | null; userNotes?: string }
+  ): Promise<MeetingRecord | null>;
+  archiveMeeting(meetingId: string): Promise<void>;
+  clearMeetingsView(): Promise<number>;
+  syncMeetingsFromFolder(): Promise<{
+    imported: number;
+    restored: number;
+    archivedOrphans: number;
+    meetings: MeetingRecord[];
+  }>;
   listMeetings(): Promise<MeetingRecord[]>;
   getMeetingContent(meetingId: string): Promise<{ transcriptMd: string; notesMd: string }>;
   updateMeetingSpeakers(meetingId: string, speakerMap: Record<string, string>, title?: string): Promise<MeetingRecord | null>;

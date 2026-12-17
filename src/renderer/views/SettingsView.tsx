@@ -1,29 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { LimeSettings } from '../../shared/types';
+import { ToggleSwitch } from '../components/ToggleSwitch';
+import { WhatsAppView } from './WhatsAppView';
+
+export type SettingsTab = 'general' | 'models' | 'storage' | 'whatsapp';
 
 interface SettingsViewProps {
   settings: LimeSettings;
   models: string[];
+  activeTab: SettingsTab;
+  onSelectTab: (tab: SettingsTab) => void;
   onUpdateSettings: (patch: Partial<LimeSettings>) => void;
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function CardGroup({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-xs font-medium text-[var(--lime-text-secondary)] px-1">{title}</h2>
-      <div className="rounded-[16px] bg-[var(--lime-surface)] border border-[var(--lime-border)] divide-y divide-[var(--lime-border)]">
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-serif-display text-[19px] font-medium leading-tight">{title}</h2>
+        {subtitle && <p className="mt-1 text-[13px] text-[var(--lime-text-secondary)]">{subtitle}</p>}
+      </div>
+      <div className="rounded-[16px] bg-[var(--lime-surface)] border border-[var(--lime-border)] divide-y divide-[var(--lime-border)] overflow-hidden">
         {children}
       </div>
     </section>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function SettingRow({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="px-4 py-3 flex items-center justify-between gap-4">
-      <span className="text-[13px] font-medium shrink-0">{label}</span>
-      <div className="flex items-center gap-2 min-w-0 justify-end">{children}</div>
+    <div className="px-5 py-3.5 flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <div className="text-[13.5px] font-medium text-[var(--lime-text)]">{label}</div>
+        {hint && <div className="text-[12px] text-[var(--lime-text-muted)] mt-0.5">{hint}</div>}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">{children}</div>
     </div>
   );
 }
@@ -45,28 +65,31 @@ function HotkeyRecorder({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="px-2.5 py-1 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono">
-        {recording ? 'Press any key... (Esc cancels)' : value}
+      <span className="px-3 py-1 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono font-medium">
+        {recording ? 'Press key... (Esc cancels)' : value}
       </span>
       {recording ? (
         <button
+          type="button"
           onClick={onCancelRecord}
-          className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-medium"
+          className="h-8 px-3 rounded-full bg-red-600 text-white text-[12px] font-medium cursor-pointer"
         >
           Cancel
         </button>
       ) : (
         <button
+          type="button"
           onClick={onStartRecord}
-          className="px-2.5 py-1 rounded-lg bg-[var(--lime-tan)] hover:opacity-90 text-xs font-medium"
+          className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium cursor-pointer"
         >
-          Map key
+          Change
         </button>
       )}
       {!recording && value !== defaultKey && (
         <button
+          type="button"
           onClick={onReset}
-          className="p-1.5 rounded-lg hover:bg-[var(--lime-tint)] text-[var(--lime-text-secondary)]"
+          className="size-8 inline-flex items-center justify-center rounded-full hover:bg-[var(--lime-row-hover)] text-[var(--lime-text-muted)] hover:text-[var(--lime-text)] cursor-pointer"
           title={`Reset to ${defaultKey}`}
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -76,15 +99,15 @@ function HotkeyRecorder({
   );
 }
 
-export function SettingsView({ settings, models, onUpdateSettings }: SettingsViewProps) {
+export function SettingsView({
+  settings,
+  models,
+  activeTab,
+  onSelectTab,
+  onUpdateSettings,
+}: SettingsViewProps) {
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [glossaryDraft, setGlossaryDraft] = useState(settings.dealGlossary);
-  const [savedToast, setSavedToast] = useState(false);
   const [recordingField, setRecordingField] = useState<'dictateHotkey' | 'askHotkey' | null>(null);
-
-  useEffect(() => {
-    setGlossaryDraft(settings.dealGlossary);
-  }, [settings.dealGlossary]);
 
   useEffect(() => {
     void navigator.mediaDevices
@@ -125,315 +148,377 @@ export function SettingsView({ settings, models, onUpdateSettings }: SettingsVie
     new Set([settings.chatModel, settings.fastModel, settings.visionModel, settings.notesModel, ...models].filter(Boolean))
   );
 
-  const saveGlossary = () => {
-    onUpdateSettings({ dealGlossary: glossaryDraft });
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 1600);
-  };
+  const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'general', label: 'GENERAL' },
+    { id: 'models', label: 'MODELS & GPU' },
+    { id: 'storage', label: 'STORAGE' },
+    { id: 'whatsapp', label: 'WHATSAPP' },
+  ];
 
   return (
-    <div className="h-full overflow-y-auto p-6">
-      <div className="max-w-2xl mx-auto space-y-6 pb-8">
-        <h1 className="font-serif-display text-2xl font-medium">Settings</h1>
+    <div className="h-full overflow-y-auto px-8 pt-6 pb-14 lg:px-14">
+      <div className="max-w-4xl mx-auto">
+        <div className="flex items-end justify-between">
+          <h1 className="font-serif-display text-[30px] font-medium tracking-[-0.02em]">Settings</h1>
+          <span className="pb-1 font-mono text-[10.5px] text-[var(--lime-text-muted)]">100% Local · Dual RTX 3080</span>
+        </div>
 
-        <Section title="Storage">
-          <Row label="Artifacts folder">
-            <input
-              value={settings.artifactsDir}
-              onChange={(e) => onUpdateSettings({ artifactsDir: e.target.value })}
-              className="w-64 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            />
+        {/* Underline Tabs matching Lemon */}
+        <div className="mt-4 flex items-center gap-6 border-b border-[var(--lime-border)]">
+          {tabs.map((t) => (
             <button
-              onClick={() => void pickDir('artifactsDir', 'Artifacts Folder')}
-              className="px-3 py-1.5 rounded-lg bg-[var(--lime-tan)] text-xs font-medium"
+              key={t.id}
+              type="button"
+              onClick={() => onSelectTab(t.id)}
+              className={`pb-2.5 -mb-px font-mono text-[11px] font-medium uppercase tracking-[0.08em] border-b-2 transition cursor-pointer ${
+                activeTab === t.id
+                  ? 'border-[var(--lime-text)] text-[var(--lime-text)]'
+                  : 'border-transparent text-[var(--lime-text-muted)] hover:text-[var(--lime-text)]'
+              }`}
             >
-              Browse
+              {t.label}
             </button>
-          </Row>
-          <Row label="Meetings folder">
-            <input
-              value={settings.meetingsDir}
-              onChange={(e) => onUpdateSettings({ meetingsDir: e.target.value })}
-              className="w-64 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            />
-            <button
-              onClick={() => void pickDir('meetingsDir', 'Meetings Folder')}
-              className="px-3 py-1.5 rounded-lg bg-[var(--lime-tan)] text-xs font-medium"
-            >
-              Browse
-            </button>
-          </Row>
-        </Section>
+          ))}
+        </div>
 
-        <Section title="Shortcuts & Audio">
-          <Row label="Dictate key">
-            <HotkeyRecorder
-              value={settings.dictateHotkey}
-              defaultKey="RightAlt"
-              recording={recordingField === 'dictateHotkey'}
-              onStartRecord={() => void handleRecordHotkey('dictateHotkey')}
-              onCancelRecord={() => void handleCancelRecord()}
-              onReset={() => onUpdateSettings({ dictateHotkey: 'RightAlt' })}
-            />
-          </Row>
-          <Row label="Ask key">
-            <HotkeyRecorder
-              value={settings.askHotkey}
-              defaultKey="Ctrl+Shift+Space"
-              recording={recordingField === 'askHotkey'}
-              onStartRecord={() => void handleRecordHotkey('askHotkey')}
-              onCancelRecord={() => void handleCancelRecord()}
-              onReset={() => onUpdateSettings({ askHotkey: 'Ctrl+Shift+Space' })}
-            />
-          </Row>
-          <Row label="Trigger mode">
-            <select
-              value={settings.hotkeyMode}
-              onChange={(e) => onUpdateSettings({ hotkeyMode: e.target.value as 'hold' | 'toggle' })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
-            >
-              <option value="hold">Hold (quick tap latches)</option>
-              <option value="toggle">Toggle</option>
-            </select>
-          </Row>
-          <Row label="Dictation language">
-            <select
-              value={settings.dictationLanguage}
-              onChange={(e) => onUpdateSettings({ dictationLanguage: e.target.value as 'en' | 'auto' })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
-            >
-              <option value="en">English (fast, no drift)</option>
-              <option value="auto">Auto (EN + HE)</option>
-            </select>
-          </Row>
-          <Row label="Use deal glossary in dictation">
-            <input
-              type="checkbox"
-              checked={settings.useGlossaryInDictation}
-              onChange={(e) => onUpdateSettings({ useGlossaryInDictation: e.target.checked })}
-            />
-          </Row>
-          <Row label="Include screen in Ask">
-            <input
-              type="checkbox"
-              checked={settings.askIncludeScreen}
-              onChange={(e) => onUpdateSettings({ askIncludeScreen: e.target.checked })}
-            />
-          </Row>
-          <Row label="Microphone">
-            <select
-              value={settings.micDeviceId}
-              onChange={(e) => onUpdateSettings({ micDeviceId: e.target.value })}
-              className="max-w-[260px] px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
-            >
-              <option value="default">System default</option>
-              {mics.map((m) => (
-                <option key={m.deviceId} value={m.deviceId}>
-                  {m.label || m.deviceId.slice(0, 12)}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row label="Auto-paste dictation">
-            <input
-              type="checkbox"
-              checked={settings.autoPasteDictation}
-              onChange={(e) => onUpdateSettings({ autoPasteDictation: e.target.checked })}
-            />
-          </Row>
-          <Row label="Restore clipboard">
-            <input
-              type="checkbox"
-              checked={settings.preserveClipboard}
-              onChange={(e) => onUpdateSettings({ preserveClipboard: e.target.checked })}
-            />
-          </Row>
-        </Section>
-
-        <Section title="Models & GPU">
-          <Row label="Unload VRAM">
-            <select
-              value={settings.gpuUnloadMode}
-              onChange={(e) =>
-                onUpdateSettings({
-                  gpuUnloadMode: e.target.value as 'immediate' | 'cooldown',
-                  gpuCooldownSec: e.target.value === 'immediate' ? 0 : Math.max(30, settings.gpuCooldownSec || 60),
-                })
-              }
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
-            >
-              <option value="immediate">Immediate (0s)</option>
-              <option value="cooldown">Cooldown</option>
-            </select>
-          </Row>
-          {settings.gpuUnloadMode === 'cooldown' && (
-            <Row label="Cooldown (seconds)">
-              <input
-                type="number"
-                min={10}
-                max={600}
-                value={settings.gpuCooldownSec}
-                onChange={(e) => onUpdateSettings({ gpuCooldownSec: Number(e.target.value) || 60 })}
-                className="w-24 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-              />
-            </Row>
-          )}
-          <Row label="ComfyUI guard">
-            <input
-              type="checkbox"
-              checked={settings.comfySafetyGuard}
-              onChange={(e) => onUpdateSettings({ comfySafetyGuard: e.target.checked })}
-            />
-          </Row>
-          <Row label="Dictation Whisper">
-            <select
-              value={settings.dictationWhisperModel}
-              onChange={(e) =>
-                onUpdateSettings({ dictationWhisperModel: e.target.value as 'large-v3-turbo' | 'large-v3' })
-              }
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            >
-              <option value="large-v3-turbo">large-v3-turbo</option>
-              <option value="large-v3">large-v3</option>
-            </select>
-          </Row>
-          <Row label="Agent chat model">
-            <select
-              value={settings.chatModel}
-              onChange={(e) => onUpdateSettings({ chatModel: e.target.value })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            >
-              {modelChoices.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row label="Meeting notes model">
-            <select
-              value={settings.notesModel}
-              onChange={(e) => onUpdateSettings({ notesModel: e.target.value })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            >
-              {modelChoices.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row label="Screen vision model">
-            <select
-              value={settings.visionModel}
-              onChange={(e) => onUpdateSettings({ visionModel: e.target.value })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            >
-              {modelChoices.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row label="Ollama path">
-            <input
-              value={settings.ollamaPath}
-              onChange={(e) => onUpdateSettings({ ollamaPath: e.target.value })}
-              className="w-72 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            />
-          </Row>
-          <Row label="Python path">
-            <input
-              value={settings.pythonPath}
-              onChange={(e) => onUpdateSettings({ pythonPath: e.target.value })}
-              className="w-72 px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            />
-          </Row>
-        </Section>
-
-        <Section title="Meetings">
-          <Row label="Auto-detect calls">
-            <input
-              type="checkbox"
-              checked={settings.meetingDetectionEnabled}
-              onChange={(e) => onUpdateSettings({ meetingDetectionEnabled: e.target.checked })}
-            />
-          </Row>
-          <Row label="Auto-process on Stop">
-            <input
-              type="checkbox"
-              checked={settings.autoProcessMeetings}
-              onChange={(e) => onUpdateSettings({ autoProcessMeetings: e.target.checked })}
-            />
-          </Row>
-          <Row label="Export .docx">
-            <input
-              type="checkbox"
-              checked={settings.autoExportDocx}
-              onChange={(e) => onUpdateSettings({ autoExportDocx: e.target.checked })}
-            />
-          </Row>
-          <Row label="Update 00_MASTER_INDEX.md">
-            <input
-              type="checkbox"
-              checked={settings.updateMasterIndex}
-              onChange={(e) => onUpdateSettings({ updateMasterIndex: e.target.checked })}
-            />
-          </Row>
-          <Row label="Audio health check">
-            <input
-              type="checkbox"
-              checked={settings.audioHealthCheckEnabled}
-              onChange={(e) => onUpdateSettings({ audioHealthCheckEnabled: e.target.checked })}
-            />
-          </Row>
-          <div className="p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-medium">Glossary</span>
-              <button
-                onClick={saveGlossary}
-                className="px-2.5 py-1 rounded-lg bg-[var(--lime-tan)] text-xs font-medium flex items-center gap-1"
+        {/* ========================================================== */}
+        {/* TAB 1: GENERAL                                             */}
+        {/* ========================================================== */}
+        {activeTab === 'general' && (
+          <div className="mt-7 max-w-3xl space-y-8">
+            <CardGroup title="Keys" subtitle="One key per job — hold it, speak, let go (or quick-tap to latch).">
+              <SettingRow
+                label="Assistant"
+                hint="Ask Lime anything — can see your screen when Screen is On."
               >
-                <Save className="w-3 h-3" /> {savedToast ? 'Saved' : 'Save'}
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              value={glossaryDraft}
-              onChange={(e) => setGlossaryDraft(e.target.value)}
-              className="w-full p-2.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs font-mono"
-            />
-          </div>
-        </Section>
+                <HotkeyRecorder
+                  value={settings.askHotkey}
+                  defaultKey="Ctrl+Shift+Space"
+                  recording={recordingField === 'askHotkey'}
+                  onStartRecord={() => void handleRecordHotkey('askHotkey')}
+                  onCancelRecord={() => void handleCancelRecord()}
+                  onReset={() => onUpdateSettings({ askHotkey: 'Ctrl+Shift+Space' })}
+                />
+              </SettingRow>
 
-        <Section title="Appearance">
-          <Row label="Theme">
-            <select
-              value={settings.theme}
-              onChange={(e) => onUpdateSettings({ theme: e.target.value as 'light' | 'dark' | 'system' })}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--lime-tint)] border border-[var(--lime-border)] text-xs"
-            >
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="system">System</option>
-            </select>
-          </Row>
-          <Row label="Minimize to tray">
-            <input
-              type="checkbox"
-              checked={settings.minimizeToTray}
-              onChange={(e) => onUpdateSettings({ minimizeToTray: e.target.checked })}
-            />
-          </Row>
-          <Row label="Launch at login">
-            <input
-              type="checkbox"
-              checked={settings.launchAtStartup}
-              onChange={(e) => onUpdateSettings({ launchAtStartup: e.target.checked })}
-            />
-          </Row>
-        </Section>
+              <SettingRow
+                label="Dictation"
+                hint="Hold and speak — types cleanly into whatever app is focused."
+              >
+                <HotkeyRecorder
+                  value={settings.dictateHotkey}
+                  defaultKey="RightAlt"
+                  recording={recordingField === 'dictateHotkey'}
+                  onStartRecord={() => void handleRecordHotkey('dictateHotkey')}
+                  onCancelRecord={() => void handleCancelRecord()}
+                  onReset={() => onUpdateSettings({ dictateHotkey: 'RightAlt' })}
+                />
+              </SettingRow>
+
+              <SettingRow label="Trigger mode" hint="Quick tap (<260ms) latches open cleanly in Hold mode.">
+                <select
+                  value={settings.hotkeyMode}
+                  onChange={(e) => onUpdateSettings({ hotkeyMode: e.target.value as 'hold' | 'toggle' })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px]"
+                >
+                  <option value="hold">Hold (quick tap latches)</option>
+                  <option value="toggle">Toggle</option>
+                </select>
+              </SettingRow>
+            </CardGroup>
+
+            <CardGroup title="Input & Behavior">
+              <SettingRow label="Microphone">
+                <select
+                  value={settings.micDeviceId}
+                  onChange={(e) => onUpdateSettings({ micDeviceId: e.target.value })}
+                  className="h-8 max-w-[260px] px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px]"
+                >
+                  <option value="default">System default</option>
+                  {mics.map((m) => (
+                    <option key={m.deviceId} value={m.deviceId}>
+                      {m.label || m.deviceId.slice(0, 12)}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Dictation language" hint="English prevents multilingual hallucinations on short clips.">
+                <select
+                  value={settings.dictationLanguage}
+                  onChange={(e) => onUpdateSettings({ dictationLanguage: e.target.value as 'en' | 'auto' })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px]"
+                >
+                  <option value="en">English (fast, no drift)</option>
+                  <option value="auto">Auto (EN + HE)</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Include screen in Ask" hint="Captures a compact screenshot for Vision AI when Ask runs.">
+                <ToggleSwitch
+                  checked={settings.askIncludeScreen}
+                  onChange={(checked) => onUpdateSettings({ askIncludeScreen: checked })}
+                  ariaLabel="Include screen in Ask"
+                />
+              </SettingRow>
+
+              <SettingRow label="Auto-paste dictation">
+                <ToggleSwitch
+                  checked={settings.autoPasteDictation}
+                  onChange={(checked) => onUpdateSettings({ autoPasteDictation: checked })}
+                  ariaLabel="Auto-paste dictation"
+                />
+              </SettingRow>
+
+              <SettingRow label="Restore clipboard after paste">
+                <ToggleSwitch
+                  checked={settings.preserveClipboard}
+                  onChange={(checked) => onUpdateSettings({ preserveClipboard: checked })}
+                  ariaLabel="Restore clipboard after paste"
+                />
+              </SettingRow>
+            </CardGroup>
+
+            <CardGroup title="App & Calls">
+              <SettingRow label="Auto-detect calls" hint="Prompts cleanly in the notch when Zoom/Meet/Teams starts.">
+                <ToggleSwitch
+                  checked={settings.meetingDetectionEnabled}
+                  onChange={(checked) => onUpdateSettings({ meetingDetectionEnabled: checked })}
+                  ariaLabel="Auto-detect calls"
+                />
+              </SettingRow>
+
+              <SettingRow label="Auto-process stopped meetings" hint="Runs Whisper + pyannote + Notes immediately on Stop.">
+                <ToggleSwitch
+                  checked={settings.autoProcessMeetings}
+                  onChange={(checked) => onUpdateSettings({ autoProcessMeetings: checked })}
+                  ariaLabel="Auto-process stopped meetings"
+                />
+              </SettingRow>
+
+              <SettingRow label="Theme">
+                <select
+                  value={settings.theme}
+                  onChange={(e) => onUpdateSettings({ theme: e.target.value as 'light' | 'dark' | 'system' })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px]"
+                >
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                  <option value="system">System</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Minimize to system tray">
+                <ToggleSwitch
+                  checked={settings.minimizeToTray}
+                  onChange={(checked) => onUpdateSettings({ minimizeToTray: checked })}
+                  ariaLabel="Minimize to tray"
+                />
+              </SettingRow>
+
+              <SettingRow label="Launch at login">
+                <ToggleSwitch
+                  checked={settings.launchAtStartup}
+                  onChange={(checked) => onUpdateSettings({ launchAtStartup: checked })}
+                  ariaLabel="Launch at login"
+                />
+              </SettingRow>
+            </CardGroup>
+          </div>
+        )}
+
+        {/* ========================================================== */}
+        {/* TAB 2: MODELS & GPU                                        */}
+        {/* ========================================================== */}
+        {activeTab === 'models' && (
+          <div className="mt-7 max-w-3xl space-y-8">
+            <CardGroup title="VRAM & GPU Guard" subtitle="Keeps your GPUs completely free whenever Lime finishes a job.">
+              <SettingRow label="Unload VRAM after jobs">
+                <select
+                  value={settings.gpuUnloadMode}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      gpuUnloadMode: e.target.value as 'immediate' | 'cooldown',
+                      gpuCooldownSec: e.target.value === 'immediate' ? 0 : Math.max(30, settings.gpuCooldownSec || 60),
+                    })
+                  }
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px]"
+                >
+                  <option value="immediate">Immediate (0s)</option>
+                  <option value="cooldown">Cooldown</option>
+                </select>
+              </SettingRow>
+
+              {settings.gpuUnloadMode === 'cooldown' && (
+                <SettingRow label="Cooldown (seconds)">
+                  <input
+                    type="number"
+                    min={10}
+                    max={600}
+                    value={settings.gpuCooldownSec}
+                    onChange={(e) => onUpdateSettings({ gpuCooldownSec: Number(e.target.value) || 60 })}
+                    className="h-8 w-24 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12.5px] font-mono"
+                  />
+                </SettingRow>
+              )}
+
+              <SettingRow label="ComfyUI safety guard" hint="Waits if ComfyUI queues (:8188 / :8189) are actively rendering.">
+                <ToggleSwitch
+                  checked={settings.comfySafetyGuard}
+                  onChange={(checked) => onUpdateSettings({ comfySafetyGuard: checked })}
+                  ariaLabel="ComfyUI safety guard"
+                />
+              </SettingRow>
+            </CardGroup>
+
+            <CardGroup title="Local Models">
+              <SettingRow label="Dictation Whisper">
+                <select
+                  value={settings.dictationWhisperModel}
+                  onChange={(e) =>
+                    onUpdateSettings({ dictationWhisperModel: e.target.value as 'large-v3-turbo' | 'large-v3' })
+                  }
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                >
+                  <option value="large-v3-turbo">large-v3-turbo</option>
+                  <option value="large-v3">large-v3</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Ask (Voice-only) model">
+                <select
+                  value={settings.fastModel}
+                  onChange={(e) => onUpdateSettings({ fastModel: e.target.value })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                >
+                  {modelChoices.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Screen vision model" hint="Used when Ask Screen is toggled On.">
+                <select
+                  value={settings.visionModel}
+                  onChange={(e) => onUpdateSettings({ visionModel: e.target.value })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                >
+                  {modelChoices.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Meeting notes model">
+                <select
+                  value={settings.notesModel}
+                  onChange={(e) => onUpdateSettings({ notesModel: e.target.value })}
+                  className="h-8 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                >
+                  {modelChoices.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Ollama binary path">
+                <input
+                  value={settings.ollamaPath}
+                  onChange={(e) => onUpdateSettings({ ollamaPath: e.target.value })}
+                  className="h-8 w-72 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
+                />
+              </SettingRow>
+
+              <SettingRow label="Python Whisper venv">
+                <input
+                  value={settings.pythonPath}
+                  onChange={(e) => onUpdateSettings({ pythonPath: e.target.value })}
+                  className="h-8 w-72 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[11.5px] font-mono"
+                />
+              </SettingRow>
+            </CardGroup>
+          </div>
+        )}
+
+        {/* ========================================================== */}
+        {/* TAB 3: STORAGE                                             */}
+        {/* ========================================================== */}
+        {activeTab === 'storage' && (
+          <div className="mt-7 max-w-3xl space-y-8">
+            <CardGroup title="Local Folders" subtitle="Everything stays on your machine — never uploaded.">
+              <SettingRow label="Meetings folder">
+                <input
+                  value={settings.meetingsDir}
+                  onChange={(e) => onUpdateSettings({ meetingsDir: e.target.value })}
+                  className="h-8 w-64 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => void pickDir('meetingsDir', 'Meetings Folder')}
+                  className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium cursor-pointer"
+                >
+                  Browse
+                </button>
+              </SettingRow>
+
+              <SettingRow label="Exports & mirrors folder">
+                <input
+                  value={settings.artifactsDir}
+                  onChange={(e) => onUpdateSettings({ artifactsDir: e.target.value })}
+                  className="h-8 w-64 px-3 rounded-[10px] bg-[var(--lime-tint)] border border-[var(--lime-border)] text-[12px] font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => void pickDir('artifactsDir', 'Artifacts Folder')}
+                  className="h-8 px-3.5 rounded-full border border-[var(--lime-border-strong)] bg-[var(--lime-surface)] hover:bg-[var(--lime-row-hover)] text-[12px] font-medium cursor-pointer"
+                >
+                  Browse
+                </button>
+              </SettingRow>
+            </CardGroup>
+
+            <CardGroup title="Meeting Outputs">
+              <SettingRow label="Auto-export Word (.docx)">
+                <ToggleSwitch
+                  checked={settings.autoExportDocx}
+                  onChange={(checked) => onUpdateSettings({ autoExportDocx: checked })}
+                  ariaLabel="Auto-export docx"
+                />
+              </SettingRow>
+
+              <SettingRow label="Update 00_MASTER_INDEX.md">
+                <ToggleSwitch
+                  checked={settings.updateMasterIndex}
+                  onChange={(checked) => onUpdateSettings({ updateMasterIndex: checked })}
+                  ariaLabel="Update master index"
+                />
+              </SettingRow>
+
+              <SettingRow label="Audio health check">
+                <ToggleSwitch
+                  checked={settings.audioHealthCheckEnabled}
+                  onChange={(checked) => onUpdateSettings({ audioHealthCheckEnabled: checked })}
+                  ariaLabel="Audio health check"
+                />
+              </SettingRow>
+            </CardGroup>
+          </div>
+        )}
+
+        {/* ========================================================== */}
+        {/* TAB 4: WHATSAPP (Cleanly benched under Settings)           */}
+        {/* ========================================================== */}
+        {activeTab === 'whatsapp' && (
+          <div className="mt-5 -mx-4">
+            <WhatsAppView settings={settings} onUpdateSettings={onUpdateSettings} />
+          </div>
+        )}
       </div>
     </div>
   );

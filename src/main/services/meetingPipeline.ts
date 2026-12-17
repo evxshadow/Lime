@@ -7,6 +7,90 @@ import type { GpuLeaseManager } from './gpuManager';
 import type { OllamaService } from './ollamaService';
 import type { WhisperService } from './whisperService';
 
+export function syncMeetingsFromDirectory(
+  store: LimeStore,
+  meetingsDir: string
+): { imported: number; restored: number; archivedOrphans: number; meetings: MeetingRecord[] } {
+  const archivedOrphans = store.archiveOrphanedMeetings();
+  let imported = 0;
+  let restored = 0;
+
+  if (meetingsDir && fs.existsSync(meetingsDir)) {
+    const entries = fs.readdirSync(meetingsDir, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const folderPath = path.join(meetingsDir, ent.name);
+      let files: string[] = [];
+      try {
+        files = fs.readdirSync(folderPath);
+      } catch {
+        continue;
+      }
+      const notesFile = files.find((f) => /_Notes_and_Summary\.md$/i.test(f)) ?? files.find((f) => /notes.*\.md$/i.test(f));
+      const txFile = files.find((f) => /_Full_Transcript\.md$/i.test(f)) ?? files.find((f) => /transcript.*\.md$/i.test(f));
+      const docxFile = files.find((f) => /\.docx$/i.test(f));
+      const wavFile = files.find((f) => /\.wav$/i.test(f));
+      if (!notesFile && !txFile && !wavFile) continue;
+
+      const match = ent.name.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})_(.+)$/);
+      let startedAt: string;
+      let title: string;
+      if (match) {
+        const [, y, mo, d, hh, mm, rest] = match;
+        startedAt = new Date(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm)).toISOString();
+        title = rest.replace(/_/g, ' ').trim();
+      } else {
+        const st = fs.statSync(folderPath);
+        startedAt = st.mtime.toISOString();
+        title = ent.name.replace(/_/g, ' ').trim();
+      }
+
+      const notesMdPath = notesFile ? path.join(folderPath, notesFile) : null;
+      const transcriptMdPath = txFile ? path.join(folderPath, txFile) : null;
+      const docxPath = docxFile ? path.join(folderPath, docxFile) : null;
+      const wavPath = wavFile ? path.join(folderPath, wavFile) : path.join(folderPath, 'Recording.wav');
+
+      let durationSec = 0;
+      let summaryTldr: string | null = null;
+      if (notesMdPath && fs.existsSync(notesMdPath)) {
+        try {
+          const md = fs.readFileSync(notesMdPath, 'utf8');
+          const tldrM = md.match(/##\s*TL;?DR[^\n]*\n([\s\S]*?)(?:\n##\s|$)/i);
+          summaryTldr = tldrM ? tldrM[1].trim().slice(0, 600) : md.slice(0, 300);
+        } catch {
+          // ignore
+        }
+      }
+      if (transcriptMdPath && fs.existsSync(transcriptMdPath)) {
+        try {
+          const tx = fs.readFileSync(transcriptMdPath, 'utf8');
+          const durM = tx.match(/Duration:\*?\*?\s*[^(]*\((\d+(?:\.\d+)?)s\)/i);
+          if (durM?.[1]) durationSec = Number(durM[1]);
+        } catch {
+          // ignore
+        }
+      }
+
+      const res = store.upsertImportedMeeting({
+        title,
+        appName: 'Imported',
+        startedAt,
+        durationSec,
+        wavPath,
+        folderPath,
+        transcriptMdPath,
+        notesMdPath,
+        docxPath,
+        summaryTldr,
+      });
+      if (res.kind === 'imported') imported += 1;
+      else if (res.kind === 'restored') restored += 1;
+    }
+  }
+
+  return { imported, restored, archivedOrphans, meetings: store.listMeetings(100) };
+}
+
 function sanitizeFileSegment(raw: string): string {
   return (
     raw
@@ -151,7 +235,7 @@ export class MeetingPipelineService {
         stageMessage: `Generating Notes & Summary (${settings.notesModel})...`,
       });
 
-      const { notesMd, tldr, speakerMap } = await this.ollama.generateMeetingNotes({
+      const { notesMd, tldr, speakerMap, suggestedTitle, modelUsed } = await this.ollama.generateMeetingNotes({
         title: meeting.title,
         dateStr: humanDate,
         durationLabel: formatDuration(wRes.durationSec),
@@ -159,7 +243,11 @@ export class MeetingPipelineService {
         transcriptMd,
         transcriptFileName,
         speakers: wRes.speakers,
+        userNotes: meeting.userNotes,
       });
+
+      const isGenericTitle = /^(Manual|Zoom|Teams|Meet|Discord|WhatsApp|Meeting) Call \(/i.test(meeting.title);
+      const finalTitle = isGenericTitle && suggestedTitle ? suggestedTitle : meeting.title;
 
       fs.writeFileSync(notesMdPath, notesMd, 'utf8');
 
@@ -188,7 +276,7 @@ export class MeetingPipelineService {
         this.appendMasterIndex(settings.meetingsDir, {
           folderStamp,
           humanDate,
-          title: meeting.title,
+          title: finalTitle,
           durationLabel: formatDuration(wRes.durationSec),
           folderName: path.basename(folderPath),
           notesFileName: path.basename(notesMdPath),
@@ -201,16 +289,18 @@ export class MeetingPipelineService {
       await this.gpu.unloadAllModels();
 
       const doneRecord = emit({
+        title: finalTitle,
         status: 'done',
         stageMessage: null,
         notesMdPath,
         docxPath,
         speakerMap,
         summaryTldr: tldr,
+        summaryModel: modelUsed,
         errorMessage: null,
       });
 
-      this.onNotify('Meeting Notes Ready', `${meeting.title} transcribed & GPUs released`, 'lime');
+      this.onNotify('Meeting Notes Ready', `${finalTitle} transcribed & GPUs released`, 'lime');
       return doneRecord;
     } catch (err) {
       await this.gpu.unloadAllModels();
@@ -221,6 +311,84 @@ export class MeetingPipelineService {
         errorMessage: message,
       });
       this.onNotify('Meeting Processing Failed', message.slice(0, 120), 'error');
+      return failed;
+    }
+  }
+
+  /**
+   * Rewrites only the meeting summary/notes using an explicit Ollama model
+   * without re-running Whisper/pyannote audio transcription.
+   */
+  async rewriteSummaryOnly(meetingId: string, model: string): Promise<MeetingRecord | null> {
+    const meeting = this.store.getMeeting(meetingId);
+    if (!meeting) return null;
+    if (!meeting.transcriptMdPath || !fs.existsSync(meeting.transcriptMdPath)) {
+      return this.processMeeting(meetingId);
+    }
+
+    const settings = this.getSettings();
+    const emit = (patch: Parameters<LimeStore['updateMeeting']>[1]): MeetingRecord => {
+      const updated = this.store.updateMeeting(meetingId, patch)!;
+      this.onMeetingUpdated(updated);
+      return updated;
+    };
+
+    try {
+      emit({ status: 'processing', stageMessage: `Rewriting summary with ${model}...`, errorMessage: null });
+
+      const transcriptMd = fs.readFileSync(meeting.transcriptMdPath, 'utf8');
+      const { humanDate } = formatChronoStamp(new Date(meeting.startedAt));
+      const speakers = Array.from(
+        new Set(
+          [...transcriptMd.matchAll(/\*\*(SPEAKER_\d+)\*\*/g)].map((m) => m[1])
+        )
+      );
+
+      const { notesMd, tldr, speakerMap, modelUsed } = await this.ollama.generateMeetingNotes({
+        title: meeting.title,
+        dateStr: humanDate,
+        durationLabel: formatDuration(meeting.durationSec),
+        appName: meeting.appName,
+        transcriptMd,
+        transcriptFileName: path.basename(meeting.transcriptMdPath),
+        speakers,
+        userNotes: meeting.userNotes,
+        modelOverride: model,
+      });
+
+      const notesPath =
+        meeting.notesMdPath ||
+        path.join(
+          meeting.folderPath || path.dirname(meeting.transcriptMdPath),
+          `${sanitizeFileSegment(meeting.title)}_Notes_and_Summary.md`
+        );
+      fs.writeFileSync(notesPath, notesMd, 'utf8');
+
+      let docxPath = meeting.docxPath;
+      if (settings.autoExportDocx) {
+        docxPath = docxPath || notesPath.replace(/\.md$/i, '.docx');
+        await exportMarkdownToDocx(notesMd, docxPath);
+      }
+
+      await this.gpu.unloadAllModels();
+
+      const done = emit({
+        status: 'done',
+        stageMessage: null,
+        notesMdPath: notesPath,
+        docxPath,
+        speakerMap: Object.keys(speakerMap).length > 0 ? speakerMap : meeting.speakerMap,
+        summaryTldr: tldr,
+        summaryModel: modelUsed,
+        errorMessage: null,
+      });
+      this.onNotify('Summary Rewritten', `Updated using ${model}`, 'lime');
+      return done;
+    } catch (err) {
+      await this.gpu.unloadAllModels();
+      const message = err instanceof Error ? err.message : String(err);
+      const failed = emit({ status: 'error', stageMessage: null, errorMessage: message });
+      this.onNotify('Summary Rewrite Failed', message.slice(0, 120), 'error');
       return failed;
     }
   }

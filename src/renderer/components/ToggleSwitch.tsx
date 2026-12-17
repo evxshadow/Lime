@@ -25,9 +25,9 @@ export function ToggleSwitch({ checked, onChange, ariaLabel, disabled = false }:
       }`}
     >
       <span
-        className={`inline-block size-[16px] rounded-full bg-[#1a1a17] dark:bg-[#161614] shadow-sm transition-transform duration-200 ${
-          checked ? 'translate-x-[20px]' : 'translate-x-[2px]'
-        } ${!checked ? 'bg-white dark:bg-[#b8b8aa]' : ''}`}
+        className={`inline-block size-[16px] rounded-full shadow-sm transition-transform duration-200 ${
+          checked ? 'translate-x-[20px] bg-[#1a1a17]' : 'translate-x-[2px] bg-white dark:bg-[#a8a89a]'
+        }`}
       />
     </button>
   );

@@ -4,6 +4,27 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 export type WhatsAppPolicyMode = 'self_only' | 'whitelist';
 export type WhatsAppContactTier = 'off' | 'transcribe' | 'assistant';
 
+export type WritingCategory = 'personal' | 'work' | 'email' | 'other';
+export type WritingTonePreset = 'formal' | 'casual' | 'very_casual' | 'custom';
+
+export interface WritingStyleConfig {
+  preset: WritingTonePreset;
+  customPrompt?: string;
+}
+
+export interface CustomInstruction {
+  id: string;
+  text: string;
+  enabled: boolean;
+}
+
+export interface DashboardStats {
+  totalWords: number;
+  totalTasks: number;
+  timeSavedMins: number;
+  productivityMultiplier: number;
+}
+
 export interface LimeSettings {
   artifactsDir: string;
   meetingsDir: string;
@@ -39,6 +60,12 @@ export interface LimeSettings {
   ollamaPath: string;
   ollamaModelsDir: string;
   pythonPath: string;
+  customInstructions: CustomInstruction[];
+  writingStyles: Record<WritingCategory, WritingStyleConfig>;
+  appStyleMap: Record<string, WritingCategory>;
+  trackedApps: string[];
+  applyWritingStyleToDictation: boolean;
+  meetingProjects: string[];
 }
 
 export const DEFAULT_DEAL_GLOSSARY = '';
@@ -84,6 +111,7 @@ export interface DictationRecord {
   pasted: boolean;
   durationMs: number;
   language: string | null;
+  archived?: boolean;
 }
 
 export interface AudioHealthReport {
@@ -117,6 +145,10 @@ export interface MeetingRecord {
   speakerMap: Record<string, string>;
   summaryTldr: string | null;
   errorMessage: string | null;
+  userNotes: string;
+  project: string | null;
+  archived: boolean;
+  summaryModel: string | null;
 }
 
 export interface ChatAttachment {

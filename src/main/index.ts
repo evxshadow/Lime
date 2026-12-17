@@ -17,7 +17,7 @@ import {
   Tray,
 } from 'electron';
 import type { ChatAttachment, LimeSettings, MeetingRecord } from '../shared/types';
-import { LimeStore } from './db/store';
+import { LimeStore, sanitizeSpeakerName } from './db/store';
 import { ArtifactsService } from './services/artifactsService';
 import { ContextCaptureService } from './services/contextCapture';
 import { exportMarkdownToDocx } from './services/docxExporter';
@@ -25,7 +25,7 @@ import { FloatingWidgetController, resolveIconPath } from './services/floatingWi
 import { GpuLeaseManager } from './services/gpuManager';
 import { HotkeyService } from './services/hotkeyService';
 import { MeetingDetectorService } from './services/meetingDetector';
-import { MeetingPipelineService } from './services/meetingPipeline';
+import { MeetingPipelineService, syncMeetingsFromDirectory } from './services/meetingPipeline';
 import { buildWavHeader, MeetingRecorder } from './services/meetingRecorder';
 import { OllamaService } from './services/ollamaService';
 import { PasteService } from './services/pasteService';
@@ -86,8 +86,8 @@ function isDarkTheme(theme: LimeSettings['theme']): boolean {
 
 function applyWindowTheme(win: BrowserWindow, theme: LimeSettings['theme']): void {
   const dark = isDarkTheme(theme);
-  const bg = dark ? '#232320' : '#ffffff';
-  const symbol = dark ? '#fbfbed' : '#1a1a17';
+  const bg = dark ? '#161614' : '#ffffff';
+  const symbol = dark ? '#f5f5ee' : '#1a1a17';
   win.setBackgroundColor(bg);
   if (typeof win.setTitleBarOverlay === 'function') {
     win.setTitleBarOverlay({ color: bg, symbolColor: symbol, height: 38 });
@@ -106,11 +106,11 @@ function createMainWindow(): void {
     minHeight: 640,
     title: 'Lime',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: dark ? '#232320' : '#ffffff',
+    backgroundColor: dark ? '#161614' : '#ffffff',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: dark ? '#232320' : '#ffffff',
-      symbolColor: dark ? '#fbfbed' : '#1a1a17',
+      color: dark ? '#161614' : '#ffffff',
+      symbolColor: dark ? '#f5f5ee' : '#1a1a17',
       height: 38,
     },
     webPreferences: {
@@ -313,11 +313,14 @@ function registerIpcHandlers(): void {
       });
 
       try {
+        if (snap?.appName) {
+          store.recordTrackedApp(snap.appName);
+        }
         const wRes = await whisper.transcribeFast(tmpWav);
         if (gen !== voiceGeneration) {
           return null;
         }
-        const transcript = wRes.text.trim();
+        let transcript = wRes.text.trim();
         const settings = store.getSettings();
 
         let response: string | null = null;
@@ -326,6 +329,10 @@ function registerIpcHandlers(): void {
         if (!transcript) {
           floating.showToast('No speech detected', 'Hold the hotkey while speaking', 'warn', 2800);
         } else if (payload.mode === 'dictate') {
+          if (settings.applyWritingStyleToDictation) {
+            transcript = await ollama.polishDictation(transcript, snap?.appName ?? null);
+            if (gen !== voiceGeneration) return null;
+          }
           if (settings.autoPasteDictation) {
             pasted = await pasteService.pasteText(transcript);
           } else {
@@ -400,6 +407,10 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('voice:listDictations', (_ev, limit = 60) => store.listDictations(limit));
+  ipcMain.handle('voice:clearDictations', (_ev, scope?: 'all' | 'dictate' | 'ask') =>
+    store.archiveDictations(scope ?? 'all')
+  );
+  ipcMain.handle('stats:dashboard', () => store.getDashboardStats());
   ipcMain.handle('paste:text', (_ev, text: string) => pasteService.pasteText(text));
   ipcMain.handle('paste:copy', (_ev, text: string) => pasteService.copyText(text));
 
@@ -590,6 +601,33 @@ function registerIpcHandlers(): void {
     return store.getMeeting(meetingId);
   });
 
+  ipcMain.handle('meeting:rewriteSummary', async (_ev, meetingId: string, model: string) => {
+    void meetingPipeline.rewriteSummaryOnly(meetingId, model);
+    return store.getMeeting(meetingId);
+  });
+
+  ipcMain.handle(
+    'meeting:updateMeta',
+    (_ev, meetingId: string, patch: { title?: string; project?: string | null; userNotes?: string }) => {
+      const updated = store.updateMeeting(meetingId, patch);
+      if (updated) sendMain('meeting:updated', updated);
+      return updated;
+    }
+  );
+
+  ipcMain.handle('meeting:archive', (_ev, meetingId: string) => {
+    store.archiveMeeting(meetingId);
+  });
+
+  ipcMain.handle('meeting:clearView', () => {
+    return store.archiveAllMeetings();
+  });
+
+  ipcMain.handle('meeting:syncFromFolder', () => {
+    const settings = store.getSettings();
+    return syncMeetingsFromDirectory(store, settings.meetingsDir);
+  });
+
   ipcMain.handle('meeting:list', () => store.listMeetings(100));
 
   ipcMain.handle('meeting:getContent', (_ev, meetingId: string) => {
@@ -606,20 +644,27 @@ function registerIpcHandlers(): void {
     (_ev, meetingId: string, speakerMap: Record<string, string>, title?: string) => {
       const m = store.getMeeting(meetingId);
       if (!m) return null;
-      // Apply speaker renames to transcript & notes files if present
+      const cleanMap: Record<string, string> = {};
+      for (const [k, v] of Object.entries(speakerMap)) {
+        const ck = sanitizeSpeakerName(k) || k;
+        const cv = sanitizeSpeakerName(v);
+        if (cv) cleanMap[ck] = cv;
+      }
+      // Apply speaker renames cleanly without duplicating labels
       for (const filePath of [m.transcriptMdPath, m.notesMdPath]) {
         if (filePath && fs.existsSync(filePath)) {
           let text = fs.readFileSync(filePath, 'utf8');
-          for (const [spk, realName] of Object.entries(speakerMap)) {
-            if (realName.trim()) {
-              text = text.replace(new RegExp(`\\*\\*${spk}\\*\\*`, 'g'), `**${realName.trim()} (${spk})**`);
+          for (const [spk, realName] of Object.entries(cleanMap)) {
+            if (realName) {
+              text = text.replace(new RegExp(`\\*\\*[^*\\n(]*\\(${spk}\\)\\*\\*`, 'g'), `**${realName} (${spk})**`);
+              text = text.replace(new RegExp(`\\*\\*${spk}\\*\\*`, 'g'), `**${realName} (${spk})**`);
             }
           }
           fs.writeFileSync(filePath, text, 'utf8');
         }
       }
       const updated = store.updateMeeting(meetingId, {
-        speakerMap,
+        speakerMap: cleanMap,
         ...(title ? { title } : {}),
       });
       if (updated) sendMain('meeting:updated', updated);
@@ -751,6 +796,8 @@ function registerIpcHandlers(): void {
 function bootstrap(): void {
   const userData = app.getPath('userData');
   store = new LimeStore(path.join(userData, 'lime.db'), os.homedir());
+  store.archiveOrphanedMeetings();
+  store.seedTrackedAppsFromHistory();
   const settings = store.getSettings();
 
   gpu = new GpuLeaseManager(

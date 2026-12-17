@@ -8,7 +8,13 @@ vi.mock('electron', () => ({
   screen: {},
 }));
 
-import { LimeStore, normalizePhoneE164 } from '../src/main/db/store';
+import { LimeStore, normalizePhoneE164, sanitizeSpeakerName, createDefaultSettings } from '../src/main/db/store';
+import {
+  buildPersonalizationSystemBlock,
+  parseMeetingNotesOutput,
+  resolveWritingStyleCategory,
+} from '../src/main/services/ollamaService';
+import { syncMeetingsFromDirectory } from '../src/main/services/meetingPipeline';
 import { ArtifactsService } from '../src/main/services/artifactsService';
 import { exportMarkdownToDocx } from '../src/main/services/docxExporter';
 import { shouldSuppressToast } from '../src/main/services/floatingWindow';
@@ -324,5 +330,178 @@ describe('Artifacts, Docx Exporter & Hotkey Parser', () => {
     expect(shouldSuppressToast('meeting_recording', false)).toBe(true);
     expect(shouldSuppressToast('meeting_recording', true)).toBe(false);
     expect(shouldSuppressToast('hidden', false)).toBe(false);
+  });
+});
+
+describe('Lime v2 DB Migration, Non-Destructive Cleanup & Stats', () => {
+  it('sanitizes speaker names by stripping stray markdown and punctuation', () => {
+    expect(sanitizeSpeakerName('** Sam')).toBe('Sam');
+    expect(sanitizeSpeakerName(' - **Acme Technologies**: ')).toBe('Acme Technologies');
+    expect(sanitizeSpeakerName('***')).toBe('');
+  });
+
+  it('migrates legacy DB schemas idempotently, soft-archives orphans without touching disk, and computes stats', () => {
+    const dir = makeTempDir('lime-v2-mig-');
+    const dbPath = path.join(dir, 'lime.db');
+    // Seed an older v1 schema without user_notes, project, archived, summary_model
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require('node:sqlite');
+    const legacyDb = new DatabaseSync(dbPath);
+    legacyDb.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE dictations (
+        id TEXT PRIMARY KEY, created_at TEXT NOT NULL, mode TEXT NOT NULL,
+        active_app TEXT, window_title TEXT, screenshot_path TEXT,
+        transcript TEXT NOT NULL, response TEXT, pasted INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0, language TEXT
+      );
+      CREATE TABLE meetings (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, app_name TEXT NOT NULL,
+        started_at TEXT NOT NULL, ended_at TEXT, duration_sec REAL NOT NULL DEFAULT 0,
+        wav_path TEXT NOT NULL, folder_path TEXT, transcript_md_path TEXT,
+        notes_md_path TEXT, docx_path TEXT, status TEXT NOT NULL, stage_message TEXT,
+        audio_health_json TEXT, speaker_map_json TEXT NOT NULL DEFAULT '{}',
+        summary_tldr TEXT, error_message TEXT
+      );
+    `);
+
+    const realFolder = path.join(dir, '2026-12-17_1131_Real_Call');
+    fs.mkdirSync(realFolder, { recursive: true });
+    fs.writeFileSync(path.join(realFolder, 'notes.md'), '## TLDR\n- Real call ok', 'utf8');
+    const missingFolder = path.join(dir, '2026-12-16_1003_Missing');
+
+    legacyDb
+      .prepare(
+        `INSERT INTO meetings (id, title, app_name, started_at, duration_sec, wav_path, folder_path, status, speaker_map_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run('m-real', 'Real Call', 'Manual', '2026-12-17T11:31:00Z', 589, 'real.wav', realFolder, 'done', '{"SPEAKER_01":"** Sam"}');
+    legacyDb
+      .prepare(
+        `INSERT INTO meetings (id, title, app_name, started_at, duration_sec, wav_path, folder_path, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run('m-ghost', 'Ghost Call', 'Manual', '2026-12-16T10:03:00Z', 6, 'ghost.wav', missingFolder, 'done');
+    legacyDb
+      .prepare(
+        `INSERT INTO dictations (id, created_at, mode, active_app, transcript, response, pasted, duration_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run('d1', '2026-12-17T10:00:00Z', 'dictate', 'WhatsApp', 'Hello world testing stats count', null, 1, 1200);
+    legacyDb.close();
+
+    const store = new LimeStore(dbPath, dir);
+    try {
+      const archivedOrphans = store.archiveOrphanedMeetings();
+      expect(archivedOrphans).toBe(1);
+
+      const visible = store.listMeetings();
+      expect(visible.map((m) => m.id)).toEqual(['m-real']);
+      expect(visible[0].speakerMap.SPEAKER_01).toBe('Sam');
+      expect(visible[0].userNotes).toBe('');
+      expect(visible[0].archived).toBe(false);
+
+      // Update live notes and project
+      const updated = store.updateMeeting('m-real', { userNotes: 'Follow up Friday', project: 'Acme Project' });
+      expect(updated?.userNotes).toBe('Follow up Friday');
+      expect(updated?.project).toBe('Acme Project');
+
+      // Soft-archiving MUST NOT delete files on disk
+      store.archiveMeeting('m-real');
+      expect(store.listMeetings()).toHaveLength(0);
+      expect(fs.existsSync(realFolder)).toBe(true);
+
+      // Tracked apps seeding & stats
+      store.seedTrackedAppsFromHistory();
+      store.recordTrackedApp('Antigravity IDE');
+      store.recordTrackedApp('WhatsApp');
+      const s = store.getSettings();
+      expect(s.trackedApps).toContain('WhatsApp');
+      expect(s.trackedApps.filter((x) => x === 'WhatsApp')).toHaveLength(1);
+      expect(s.writingStyles.personal.preset).toBe('very_casual');
+
+      const stats = store.getDashboardStats();
+      expect(stats.totalWords).toBeGreaterThanOrEqual(5);
+      expect(stats.totalTasks).toBeGreaterThanOrEqual(1);
+
+      // Non-destructive dictation clear keeps DB row archived
+      const cleared = store.archiveDictations('all');
+      expect(cleared).toBe(1);
+      expect(store.listDictations()).toHaveLength(0);
+      expect(store.listDictations(10, true)).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Personalization Prompts, Clean Summary Parsing & Folder Sync', () => {
+  it('resolves writing style category and injects only enabled custom instructions', () => {
+    const dir = makeTempDir('lime-pers-');
+    const settings = createDefaultSettings(dir);
+    settings.appStyleMap = { ...settings.appStyleMap, 'antigravity ide': 'work' };
+    settings.writingStyles.personal = { preset: 'very_casual' };
+    settings.writingStyles.work = { preset: 'formal' };
+    settings.customInstructions = [
+      { id: '1', text: 'Always be ultra-concise', enabled: true },
+      { id: '2', text: 'Ignored disabled rule', enabled: false },
+    ];
+
+    expect(resolveWritingStyleCategory(settings, 'WhatsApp')).toBe('personal');
+    expect(resolveWritingStyleCategory(settings, 'Antigravity IDE')).toBe('work');
+    expect(resolveWritingStyleCategory(settings, 'Notepad')).toBe('other');
+
+    const block = buildPersonalizationSystemBlock(settings, 'WhatsApp');
+    expect(block).toContain('very casual');
+    expect(block).toContain('Always be ultra-concise');
+    expect(block).not.toContain('Ignored disabled rule');
+  });
+
+  it('extracts TITLE & SPEAKERS metadata cleanly without leaving HTML comments in visible notes', () => {
+    const raw = `<!-- TITLE: Northgate Platform & API Sync -->
+## TLDR
+- Discussed Q4 cloud migration timeline with Sam.
+
+## Key Discussion Points
+### Architecture Strategy
+- **Takeaway:** Focus on zero-downtime replication.
+
+<!-- SPEAKERS: SPEAKER_00=User; SPEAKER_01=** Sam -->`;
+    const parsed = parseMeetingNotesOutput(raw, ['SPEAKER_00', 'SPEAKER_01']);
+    expect(parsed.suggestedTitle).toBe('Northgate Platform & API Sync');
+    expect(parsed.notesMd).not.toContain('<!--');
+    expect(parsed.tldr).toContain('Q4 cloud migration timeline');
+    expect(parsed.speakerMap).toEqual({ SPEAKER_00: 'Alex', SPEAKER_01: 'Sam' });
+  });
+
+  it('imports and un-archives meeting folders from disk without modifying or deleting files', () => {
+    const dir = makeTempDir('lime-sync-');
+    const meetingsDir = path.join(dir, 'Meetings');
+    const folderA = path.join(meetingsDir, '2026-12-17_1131_Northgate_Site_Call');
+    fs.mkdirSync(folderA, { recursive: true });
+    const notesPath = path.join(folderA, 'Northgate_Site_Call_Notes_and_Summary.md');
+    const txPath = path.join(folderA, 'Northgate_Site_Call_Full_Transcript.md');
+    fs.writeFileSync(notesPath, '## TLDR\nReviewed Q4 infrastructure rollout.', 'utf8');
+    fs.writeFileSync(txPath, '**SPEAKER_00** [00:00] Hello Sam.', 'utf8');
+
+    const store = new LimeStore(path.join(dir, 'lime.db'), dir);
+    try {
+      const res1 = syncMeetingsFromDirectory(store, meetingsDir);
+      expect(res1.imported).toBe(1);
+      expect(store.listMeetings()).toHaveLength(1);
+      expect(store.listMeetings()[0].title).toBe('Northgate Site Call');
+
+      // Archive it (Remove from list) -> files remain on disk
+      store.archiveMeeting(store.listMeetings()[0].id);
+      expect(store.listMeetings()).toHaveLength(0);
+      expect(fs.existsSync(notesPath)).toBe(true);
+
+      // Re-sync ("Load from folder") restores it!
+      const res2 = syncMeetingsFromDirectory(store, meetingsDir);
+      expect(res2.restored).toBe(1);
+      expect(store.listMeetings()).toHaveLength(1);
+    } finally {
+      store.close();
+    }
   });
 });
