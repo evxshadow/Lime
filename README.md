@@ -18,10 +18,10 @@
 Lime replaces cloud voice dictation, screen assistants, and meeting notetakers with a local-first Windows Electron app powered by **faster-whisper**, **pyannote.audio**, and **Ollama**. Audio stays on disk, models run on your NVIDIA GPUs on demand, and VRAM unloads back to `0 MiB` as soon as each job completes.
 
 <p align="center">
-  <img src="docs/screenshots/home-light.png" alt="Lime Home Dashboard — Light Mode" width="49%" />
-  <img src="docs/screenshots/home-dark.png" alt="Lime Home Dashboard — Dark Mode" width="49%" />
+  <img src="docs/screenshots/home-light.png" alt="Lime Home Dashboard — Light Mode" width="85%" />
+  <br>
+  <img src="docs/screenshots/home-dark.png" alt="Lime Home Dashboard — Dark Mode" width="85%" />
 </p>
-
 ---
 
 ## Core Capabilities
