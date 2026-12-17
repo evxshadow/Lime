@@ -83,10 +83,11 @@ interface ParsedTurn {
   isYou: boolean;
 }
 
-function parseTranscriptTurns(raw: string, speakerMap: Record<string, string>): ParsedTurn[] {
+function parseTranscriptTurns(raw: string, speakerMap: Record<string, string>, ownerName = ''): ParsedTurn[] {
   const turns: ParsedTurn[] = [];
   const lines = raw.split(/\r?\n/);
   const turnRe = /^\*\*(.+?)\*\*\s*\[([^\]]+)\]\s*(.*)$/;
+  const ownerLower = ownerName.trim().toLowerCase();
   for (const line of lines) {
     const m = line.match(turnRe);
     if (m) {
@@ -97,7 +98,7 @@ function parseTranscriptTurns(raw: string, speakerMap: Record<string, string>): 
         speaker = speaker.replace(/\s*\(SPEAKER_\d+\)\s*/, '').trim();
       }
       const lower = speaker.toLowerCase();
-      const isYou = lower === 'you' || lower === 'me';
+      const isYou = lower === 'you' || lower === 'me' || (Boolean(ownerLower) && lower === ownerLower);
       turns.push({
         speaker: isYou && lower === 'you' ? 'You' : speaker,
         timestamp: m[2].trim(),
@@ -111,8 +112,16 @@ function parseTranscriptTurns(raw: string, speakerMap: Record<string, string>): 
   return turns;
 }
 
-function TranscriptTurnsView({ raw, speakerMap }: { raw: string; speakerMap: Record<string, string> }) {
-  const turns = useMemo(() => parseTranscriptTurns(raw, speakerMap), [raw, speakerMap]);
+function TranscriptTurnsView({
+  raw,
+  speakerMap,
+  ownerName = '',
+}: {
+  raw: string;
+  speakerMap: Record<string, string>;
+  ownerName?: string;
+}) {
+  const turns = useMemo(() => parseTranscriptTurns(raw, speakerMap, ownerName), [raw, speakerMap, ownerName]);
 
   if (turns.length === 0) {
     return (
@@ -675,7 +684,11 @@ export function MeetingsView({
                   </ReactMarkdown>
                 </div>
               ) : detailTab === 'transcript' ? (
-                <TranscriptTurnsView raw={content.transcriptMd} speakerMap={selected.speakerMap ?? {}} />
+                <TranscriptTurnsView
+                  raw={content.transcriptMd}
+                  speakerMap={selected.speakerMap ?? {}}
+                  ownerName={settings.displayName ?? ''}
+                />
               ) : (
                 <div className="max-w-[740px]">
                   <div className="flex items-center justify-between mb-2">
@@ -896,18 +909,19 @@ export function MeetingsView({
                               {m.title}
                             </span>
                             {isProcessing ? (
-                              <span className="px-2 py-0.5 rounded-md bg-[var(--lime-tint)] font-mono text-[9.5px] font-medium tracking-[0.06em] text-[var(--lime-text-secondary)]">
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--lime-processing-bg)] border border-[var(--lime-processing-border)] font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[var(--lime-processing-text)]">
+                                <span className="size-1.5 rounded-full bg-current animate-pulse" />
                                 PROCESSING
                               </span>
                             ) : isLive ? (
                               <span className="px-2 py-0.5 rounded-md bg-[var(--lime-active-nav)] font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[var(--lime-active-nav-text)]">
                                 LIVE · {fmtTimer(liveElapsedSec)}
                               </span>
-                            ) : (
+                            ) : m.durationSec > 0 ? (
                               <span className="px-2 py-0.5 rounded-md bg-[var(--lime-tint)] font-mono text-[9.5px] font-medium tracking-[0.06em] text-[var(--lime-text-muted)]">
                                 {fmtChipDur(m.durationSec)}
                               </span>
-                            )}
+                            ) : null}
                             {m.project && (
                               <span className="px-2 py-0.5 rounded-full bg-[var(--lime-accent-soft)] text-[10.5px] font-medium text-[var(--lime-text)]">
                                 {m.project}

@@ -86,6 +86,7 @@ export function createDefaultSettings(homeDir: string): LimeSettings {
     launchAtStartup: false,
     minimizeToTray: true,
     theme: 'light',
+    displayName: '',
     ollamaPath: 'ollama',
     ollamaModelsDir: path.join(homeDir, '.ollama', 'models'),
     pythonPath: path.join(homeDir, '.cache', 'lime', 'whisper-venv', 'Scripts', 'python.exe'),
@@ -451,6 +452,7 @@ export class LimeStore {
       title: string;
       endedAt: string | null;
       durationSec: number;
+      wavPath: string;
       folderPath: string | null;
       transcriptMdPath: string | null;
       notesMdPath: string | null;
@@ -476,6 +478,7 @@ export class LimeStore {
     if (patch.title !== undefined) add('title', patch.title);
     if (patch.endedAt !== undefined) add('ended_at', patch.endedAt);
     if (patch.durationSec !== undefined) add('duration_sec', patch.durationSec);
+    if (patch.wavPath !== undefined) add('wav_path', patch.wavPath);
     if (patch.folderPath !== undefined) add('folder_path', patch.folderPath);
     if (patch.transcriptMdPath !== undefined) add('transcript_md_path', patch.transcriptMdPath);
     if (patch.notesMdPath !== undefined) add('notes_md_path', patch.notesMdPath);

@@ -57,6 +57,7 @@ export interface LimeSettings {
   launchAtStartup: boolean;
   minimizeToTray: boolean;
   theme: ThemeMode;
+  displayName?: string;
   ollamaPath: string;
   ollamaModelsDir: string;
   pythonPath: string;

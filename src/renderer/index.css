@@ -24,6 +24,9 @@
     --lime-primary-bg: #1a1a17;
     --lime-primary-text: #ffffff;
     --lime-scrollbar: rgba(26, 26, 23, 0.18);
+    --lime-processing-bg: #fef08a;
+    --lime-processing-text: #5c4300;
+    --lime-processing-border: #e2c547;
     --lime-hero-veil: linear-gradient(
       to right,
       rgba(255, 255, 255, 0.92) 0%,
@@ -41,21 +44,24 @@
     --lime-tint: #2a2b30;
     --lime-tan: #33353b;
     --lime-row-hover: rgba(255, 255, 255, 0.045);
-    --lime-text: #e4e4df;
-    --lime-text-secondary: #9c9ea6;
-    --lime-text-muted: #767880;
-    --lime-border: rgba(255, 255, 255, 0.08);
-    --lime-border-strong: rgba(255, 255, 255, 0.15);
-    --lime-active-nav: rgba(188, 236, 112, 0.16);
-    --lime-active-nav-text: #d4f28a;
-    --lime-accent: #a6d65e;
-    --lime-accent-hover: #b6e074;
-    --lime-accent-soft: rgba(166, 214, 94, 0.12);
-    --lime-you-turn: rgba(166, 214, 94, 0.07);
-    --lime-on-accent: #18191c;
+    --lime-text: #ecece6;
+    --lime-text-secondary: #a4a7b0;
+    --lime-text-muted: #7c7f88;
+    --lime-border: rgba(255, 255, 255, 0.095);
+    --lime-border-strong: rgba(255, 255, 255, 0.17);
+    --lime-active-nav: #d4f56e;
+    --lime-active-nav-text: #16171a;
+    --lime-accent: #c9f264;
+    --lime-accent-hover: #d8fa7c;
+    --lime-accent-soft: rgba(201, 242, 100, 0.18);
+    --lime-you-turn: rgba(201, 242, 100, 0.10);
+    --lime-on-accent: #16171a;
     --lime-primary-bg: #e4e4df;
     --lime-primary-text: #18191c;
     --lime-scrollbar: rgba(255, 255, 255, 0.18);
+    --lime-processing-bg: rgba(250, 204, 21, 0.22);
+    --lime-processing-text: #fde047;
+    --lime-processing-border: rgba(250, 204, 21, 0.42);
     --lime-hero-veil: linear-gradient(
       to right,
       rgba(28, 29, 32, 0.94) 0%,

@@ -90,11 +90,12 @@ function formatDateGroup(iso: string): string {
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-function resolveGreeting(): string {
+function resolveGreeting(displayName?: string): string {
   const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
+  const suffix = displayName?.trim() ? `, ${displayName.trim()}` : '';
+  if (h < 12) return `Good morning${suffix}`;
+  if (h < 18) return `Good afternoon${suffix}`;
+  return `Good evening${suffix}`;
 }
 
 function ShortcutKeycap({ label, role }: { label: string; role: string }) {
@@ -146,7 +147,7 @@ export function HomeView({
     y: number;
   } | null>(null);
 
-  const greeting = useMemo(() => resolveGreeting(), []);
+  const greeting = useMemo(() => resolveGreeting(settings.displayName), [settings.displayName]);
 
   type FeedEntry =
     | { kind: 'dictation'; id: string; createdAt: string; item: DictationRecord }

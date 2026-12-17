@@ -23,16 +23,16 @@ import wave
 from pathlib import Path
 import numpy as np
 
-# Pre-wire CUDA 12 DLLs for faster-whisper / CTranslate2
-for dll_dir in (
-    str(Path.home() / ".cache" / "lime" / "cuda12_dlls" / "nvidia" / "cublas" / "bin"),
-    str(Path.home() / ".cache" / "lime" / "cuda12_dlls" / "nvidia" / "cudnn" / "bin"),
-):
-    if os.path.isdir(dll_dir):
-        os.add_dll_directory(dll_dir)
-        os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
+# Pre-wire CUDA 12 DLLs for faster-whisper / CTranslate2 if present under user cache
+for cache_name in ("lime", "watch"):
+    for sub in ("cublas", "cudnn"):
+        dll_dir = str(Path.home() / ".cache" / cache_name / "cuda12_dlls" / "nvidia" / sub / "bin")
+        if os.path.isdir(dll_dir):
+            os.add_dll_directory(dll_dir)
+            os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
 
-def _load_domain_fixes():
+
+def _load_domain_fixes() -> list[tuple[re.Pattern[str], str]]:
     appdata = os.environ.get("APPDATA", "")
     if not appdata:
         return []
@@ -41,7 +41,7 @@ def _load_domain_fixes():
         return []
     try:
         entries = json.loads(fixes_path.read_text(encoding="utf-8"))
-        out = []
+        out: list[tuple[re.Pattern[str], str]] = []
         for entry in entries:
             flags = re.I if "i" in str(entry.get("flags", "")).lower() else 0
             out.append((re.compile(str(entry["pattern"]), flags), str(entry["replace"])))

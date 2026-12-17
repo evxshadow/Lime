@@ -16,6 +16,7 @@ import {
 } from '../src/main/services/ollamaService';
 import {
   parseDurationFromMarkdown,
+  renameMeetingFolderForTitle,
   stripMarkdownPreview,
   syncMeetingsFromDirectory,
 } from '../src/main/services/meetingPipeline';
@@ -470,7 +471,7 @@ describe('Personalization Prompts, Clean Summary Parsing & Folder Sync', () => {
 ### Architecture Strategy
 - **Takeaway:** Focus on zero-downtime replication.
 
-<!-- SPEAKERS: SPEAKER_00=User; SPEAKER_01=** Sam -->`;
+<!-- SPEAKERS: SPEAKER_00=Alex; SPEAKER_01=** Sam -->`;
     const parsed = parseMeetingNotesOutput(raw, ['SPEAKER_00', 'SPEAKER_01']);
     expect(parsed.suggestedTitle).toBe('Northgate Platform & API Sync');
     expect(parsed.notesMd).not.toContain('<!--');
@@ -583,5 +584,68 @@ describe('Lime v2.1 Polish Guards (Markdown Previews, Duration, Wrapper Skip, Bl
     } finally {
       store.close();
     }
+  });
+});
+
+describe('Lime v2.2 Polish (Duration Fallback & Folder Rename)', () => {
+  it('parses approximate decimal durations, Source durations, and bracket timestamp fallbacks', () => {
+    expect(parseDurationFromMarkdown('**Duration:** ~43.2 minutes')).toBe(2592);
+    expect(parseDurationFromMarkdown('**Duration:** ~12.9 minutes (Parts 1–3 combined)')).toBe(774);
+    expect(parseDurationFromMarkdown('- **Source:** `Call_Recording.mp4` (`43.2 min`)')).toBe(2592);
+    expect(
+      parseDurationFromMarkdown(
+        '[00:00 - 00:08] **SPEAKER_00:** Hello\n[43:03 - 43:05] **SPEAKER_00:** bye'
+      )
+    ).toBe(2585);
+  });
+
+  it('renames chronological folder and inner media/transcript files on auto-title generation', () => {
+    const meetingsDir = makeTempDir('lime-rename-');
+    const oldSlug = 'Manual_Call_(0109_PM)';
+    const folderStamp = '2026-12-17_1309';
+    const oldFolder = path.join(meetingsDir, `${folderStamp}_${oldSlug}`);
+    fs.mkdirSync(oldFolder, { recursive: true });
+    const oldWav = path.join(oldFolder, `${oldSlug}_Recording.wav`);
+    const oldTx = path.join(oldFolder, `${oldSlug}_Full_Transcript.md`);
+    fs.writeFileSync(oldWav, 'RIFF', 'utf8');
+    fs.writeFileSync(oldTx, '# Transcript', 'utf8');
+
+    const renamed = renameMeetingFolderForTitle({
+      meetingsDir,
+      folderStamp,
+      currentFolderPath: oldFolder,
+      currentSlug: oldSlug,
+      newTitle: 'Product Feature Review & WhatsApp Integration',
+      wavPath: oldWav,
+      transcriptMdPath: oldTx,
+    });
+
+    const expectedSlug = 'Product_Feature_Review_&_WhatsApp_Integration';
+    expect(renamed.slug).toBe(expectedSlug);
+    expect(renamed.folderPath).toBe(path.join(meetingsDir, `${folderStamp}_${expectedSlug}`));
+    expect(fs.existsSync(renamed.folderPath)).toBe(true);
+    expect(fs.existsSync(oldFolder)).toBe(false);
+    expect(renamed.wavPath).toBe(path.join(renamed.folderPath, `${expectedSlug}_Recording.wav`));
+    expect(renamed.transcriptMdPath).toBe(path.join(renamed.folderPath, `${expectedSlug}_Full_Transcript.md`));
+    expect(renamed.notesMdPath).toBe(path.join(renamed.folderPath, `${expectedSlug}_Notes_and_Summary.md`));
+    expect(renamed.transcriptFileName).toBe(`${expectedSlug}_Full_Transcript.md`);
+    expect(fs.existsSync(renamed.wavPath)).toBe(true);
+    expect(fs.existsSync(renamed.transcriptMdPath)).toBe(true);
+
+    // Safe no-op when target folder already exists (never overwrites)
+    const collisionFolder = path.join(meetingsDir, `${folderStamp}_Collision_Title`);
+    fs.mkdirSync(collisionFolder, { recursive: true });
+    const noop = renameMeetingFolderForTitle({
+      meetingsDir,
+      folderStamp,
+      currentFolderPath: renamed.folderPath,
+      currentSlug: renamed.slug,
+      newTitle: 'Collision Title',
+      wavPath: renamed.wavPath,
+      transcriptMdPath: renamed.transcriptMdPath,
+    });
+    expect(noop.folderPath).toBe(renamed.folderPath);
+    expect(noop.slug).toBe(renamed.slug);
+    expect(fs.existsSync(collisionFolder)).toBe(true);
   });
 });

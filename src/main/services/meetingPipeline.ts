@@ -24,12 +24,14 @@ export function parseDurationFromMarkdown(text: string): number {
   const secParen = text.match(/Duration:\*?\*?\s*[^(]*\((\d+(?:\.\d+)?)s\)/i);
   if (secParen?.[1]) return Number(secParen[1]);
 
-  const minSec = text.match(/Duration:\*?\*?\s*`?(?:(\d+)\s*h(?:r|rs|our|ours)?\s*)?(?:(\d+)\s*m(?:in|ins|inute|inutes)?\s*)?(?:(\d+)\s*s(?:ec|ecs|econd|econds)?)`?/i);
+  const minSec = text.match(
+    /Duration:\*?\*?\s*`?(?:~|approx\.?\s*)?(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|h)\s*)?(?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|min|m)\s*)?(?:(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|sec|s)\s*)?`?/i
+  );
   if (minSec && (minSec[1] || minSec[2] || minSec[3])) {
     const h = Number(minSec[1] ?? 0);
     const m = Number(minSec[2] ?? 0);
     const s = Number(minSec[3] ?? 0);
-    const total = h * 3600 + m * 60 + s;
+    const total = Math.round(h * 3600 + m * 60 + s);
     if (total > 0) return total;
   }
 
@@ -40,7 +42,24 @@ export function parseDurationFromMarkdown(text: string): number {
     }
     return Number(mmss[1]) * 60 + Number(mmss[2]);
   }
-  return 0;
+
+  const sourceMin = text.match(/\(`?(\d+(?:\.\d+)?)\s*m(?:in|ins|inutes?)`?\)/i);
+  if (sourceMin?.[1]) {
+    const total = Math.round(Number(sourceMin[1]) * 60);
+    if (total > 0) return total;
+  }
+
+  let maxBracketSec = 0;
+  for (const bracketMatch of text.matchAll(/\[([^\]]+)\]/g)) {
+    for (const ts of bracketMatch[1].matchAll(/(\d{1,2}):(\d{2})(?::(\d{2}))?/g)) {
+      const sec =
+        ts[3] !== undefined
+          ? Number(ts[1]) * 3600 + Number(ts[2]) * 60 + Number(ts[3])
+          : Number(ts[1]) * 60 + Number(ts[2]);
+      if (sec > maxBracketSec) maxBracketSec = sec;
+    }
+  }
+  return maxBracketSec;
 }
 
 export function syncMeetingsFromDirectory(
@@ -141,6 +160,84 @@ function sanitizeFileSegment(raw: string): string {
   );
 }
 
+/**
+ * Safely renames the chronological meeting folder and inner files when
+ * auto-title replaces a generic placeholder title (never overwrites collisions).
+ */
+export function renameMeetingFolderForTitle(args: {
+  meetingsDir: string;
+  folderStamp: string;
+  currentFolderPath: string;
+  currentSlug: string;
+  newTitle: string;
+  wavPath: string;
+  transcriptMdPath: string;
+}): {
+  folderPath: string;
+  slug: string;
+  wavPath: string;
+  transcriptMdPath: string;
+  notesMdPath: string;
+  transcriptFileName: string;
+} {
+  const newSlug = sanitizeFileSegment(args.newTitle);
+  const targetFolder = path.join(args.meetingsDir, `${args.folderStamp}_${newSlug}`);
+  const unchanged = {
+    folderPath: args.currentFolderPath,
+    slug: args.currentSlug,
+    wavPath: args.wavPath,
+    transcriptMdPath: args.transcriptMdPath,
+    notesMdPath: path.join(args.currentFolderPath, `${args.currentSlug}_Notes_and_Summary.md`),
+    transcriptFileName: path.basename(args.transcriptMdPath),
+  };
+
+  if (
+    newSlug === args.currentSlug ||
+    path.resolve(targetFolder) === path.resolve(args.currentFolderPath) ||
+    !fs.existsSync(args.currentFolderPath) ||
+    fs.existsSync(targetFolder)
+  ) {
+    return unchanged;
+  }
+
+  try {
+    fs.renameSync(args.currentFolderPath, targetFolder);
+  } catch {
+    return unchanged;
+  }
+
+  let nextWav = path.join(targetFolder, path.basename(args.wavPath));
+  const targetWav = path.join(targetFolder, `${newSlug}_Recording.wav`);
+  if (fs.existsSync(nextWav) && path.resolve(nextWav) !== path.resolve(targetWav) && !fs.existsSync(targetWav)) {
+    try {
+      fs.renameSync(nextWav, targetWav);
+      nextWav = targetWav;
+    } catch {
+      // keep existing filename inside renamed folder
+    }
+  }
+
+  let nextTx = path.join(targetFolder, path.basename(args.transcriptMdPath));
+  const targetTx = path.join(targetFolder, `${newSlug}_Full_Transcript.md`);
+  if (fs.existsSync(nextTx) && path.resolve(nextTx) !== path.resolve(targetTx) && !fs.existsSync(targetTx)) {
+    try {
+      fs.renameSync(nextTx, targetTx);
+      nextTx = targetTx;
+    } catch {
+      // keep existing filename inside renamed folder
+    }
+  }
+
+  return {
+    folderPath: targetFolder,
+    slug: newSlug,
+    wavPath: nextWav,
+    transcriptMdPath: nextTx,
+    notesMdPath: path.join(targetFolder, `${newSlug}_Notes_and_Summary.md`),
+    transcriptFileName: path.basename(nextTx),
+  };
+}
+
 function formatChronoStamp(date: Date): { folderStamp: string; humanDate: string } {
   const pad = (n: number) => String(n).padStart(2, '0');
   const y = date.getFullYear();
@@ -217,19 +314,19 @@ export class MeetingPipelineService {
 
       const startedDate = new Date(meeting.startedAt);
       const { folderStamp, humanDate } = formatChronoStamp(startedDate);
-      const slug = sanitizeFileSegment(meeting.title);
-      const folderPath = path.join(settings.meetingsDir, `${folderStamp}_${slug}`);
+      let slug = sanitizeFileSegment(meeting.title);
+      let folderPath = path.join(settings.meetingsDir, `${folderStamp}_${slug}`);
       fs.mkdirSync(folderPath, { recursive: true });
 
       // Copy raw WAV into chronological folder (non-destructive)
-      const archivedWav = path.join(folderPath, `${slug}_Recording.wav`);
+      let archivedWav = path.join(folderPath, `${slug}_Recording.wav`);
       if (fs.existsSync(meeting.wavPath) && path.resolve(meeting.wavPath) !== path.resolve(archivedWav)) {
         fs.copyFileSync(meeting.wavPath, archivedWav);
       }
 
-      const transcriptFileName = `${slug}_Full_Transcript.md`;
-      const transcriptMdPath = path.join(folderPath, transcriptFileName);
-      const notesMdPath = path.join(folderPath, `${slug}_Notes_and_Summary.md`);
+      let transcriptFileName = `${slug}_Full_Transcript.md`;
+      let transcriptMdPath = path.join(folderPath, transcriptFileName);
+      let notesMdPath = path.join(folderPath, `${slug}_Notes_and_Summary.md`);
 
       emit({
         folderPath,
@@ -279,7 +376,7 @@ export class MeetingPipelineService {
       this.activeAborts.get(meetingId)?.abort();
       this.activeAborts.set(meetingId, ctrl);
 
-      const { notesMd, tldr, speakerMap, suggestedTitle, modelUsed } = await this.ollama.generateMeetingNotes({
+      const { notesMd: generatedNotesMd, tldr, speakerMap, suggestedTitle, modelUsed } = await this.ollama.generateMeetingNotes({
         title: meeting.title,
         dateStr: humanDate,
         durationLabel: formatDuration(wRes.durationSec),
@@ -295,6 +392,34 @@ export class MeetingPipelineService {
 
       const isGenericTitle = /^(Manual|Zoom|Teams|Meet|Discord|WhatsApp|Meeting) Call \(/i.test(meeting.title);
       const finalTitle = isGenericTitle && suggestedTitle ? suggestedTitle : meeting.title;
+      let notesMd = generatedNotesMd;
+
+      if (finalTitle !== meeting.title) {
+        const oldTxName = transcriptFileName;
+        const renamed = renameMeetingFolderForTitle({
+          meetingsDir: settings.meetingsDir,
+          folderStamp,
+          currentFolderPath: folderPath,
+          currentSlug: slug,
+          newTitle: finalTitle,
+          wavPath: archivedWav,
+          transcriptMdPath,
+        });
+        folderPath = renamed.folderPath;
+        slug = renamed.slug;
+        archivedWav = renamed.wavPath;
+        transcriptMdPath = renamed.transcriptMdPath;
+        notesMdPath = renamed.notesMdPath;
+        transcriptFileName = renamed.transcriptFileName;
+        if (oldTxName !== transcriptFileName) {
+          notesMd = notesMd.split(oldTxName).join(transcriptFileName);
+        }
+        emit({
+          folderPath,
+          wavPath: archivedWav,
+          transcriptMdPath,
+        });
+      }
 
       fs.writeFileSync(notesMdPath, notesMd, 'utf8');
 
@@ -346,6 +471,9 @@ export class MeetingPipelineService {
         title: finalTitle,
         status: 'done',
         stageMessage: null,
+        folderPath,
+        wavPath: archivedWav,
+        transcriptMdPath,
         notesMdPath,
         docxPath,
         speakerMap,
