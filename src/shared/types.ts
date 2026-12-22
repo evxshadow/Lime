@@ -60,6 +60,8 @@ export interface LimeSettings {
   displayName?: string;
   ollamaPath: string;
   ollamaModelsDir: string;
+  ollamaContextAuto: boolean;
+  ollamaContextLength: number;
   pythonPath: string;
   customInstructions: CustomInstruction[];
   writingStyles: Record<WritingCategory, WritingStyleConfig>;

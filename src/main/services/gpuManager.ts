@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { GpuDeviceStatus, GpuSystemStatus, LimeSettings } from '../../shared/types';
+import { resolveRecommendedContextLength } from '../../shared/contextWindow';
 
 const execFileAsync = promisify(execFile);
 
@@ -17,6 +18,7 @@ export class GpuLeaseManager {
   private startedOllamaByLime = false;
   private cooldownTimer: NodeJS.Timeout | null = null;
   private lastUnloadedAt: string | null = null;
+  private cachedTotalVramMib = 0;
   private onStatusChange?: (status: GpuSystemStatus) => void;
   private getSettings: () => LimeSettings;
 
@@ -86,6 +88,9 @@ export class GpuLeaseManager {
             totalMib: Number(parts[4]),
           });
         }
+      }
+      if (devices.length > 0) {
+        this.cachedTotalVramMib = devices.reduce((sum, d) => sum + (d.totalMib || 0), 0);
       }
       return devices;
     } catch {
@@ -178,6 +183,12 @@ export class GpuLeaseManager {
     return found.sort();
   }
 
+  async getTotalVramMib(): Promise<number> {
+    if (this.cachedTotalVramMib > 0) return this.cachedTotalVramMib;
+    const devs = await this.queryNvidiaSmi();
+    return devs.reduce((sum, d) => sum + (d.totalMib || 0), 0);
+  }
+
   async ensureOllamaReady(): Promise<void> {
     const settings = this.getSettings();
     if (settings.comfySafetyGuard) {
@@ -196,6 +207,13 @@ export class GpuLeaseManager {
       throw new Error(`Ollama executable not found at ${exe}. Update Ollama Path in Settings.`);
     }
 
+    const totalVram = await this.getTotalVramMib();
+    const defaultCtx = resolveRecommendedContextLength(
+      settings.notesModel || settings.chatModel,
+      totalVram,
+      settings
+    );
+
     this.ollamaProc = spawn(exe, ['serve'], {
       env: {
         ...process.env,
@@ -204,6 +222,7 @@ export class GpuLeaseManager {
         OLLAMA_SCHED_SPREAD: '1',
         OLLAMA_FLASH_ATTENTION: '1',
         OLLAMA_KV_CACHE_TYPE: 'q8_0',
+        OLLAMA_CONTEXT_LENGTH: String(defaultCtx),
         OLLAMA_KEEP_ALIVE: settings.gpuUnloadMode === 'immediate' ? '0' : `${settings.gpuCooldownSec}s`,
         OLLAMA_HOST: '127.0.0.1:11434',
       },

@@ -602,6 +602,7 @@ export function App() {
             <SettingsView
               settings={settings}
               models={models}
+              gpuStatus={gpuStatus}
               activeTab={settingsTab}
               onSelectTab={setSettingsTab}
               onUpdateSettings={(p) => void handleUpdateSettings(p)}

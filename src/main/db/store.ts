@@ -89,6 +89,8 @@ export function createDefaultSettings(homeDir: string): LimeSettings {
     displayName: '',
     ollamaPath: 'ollama',
     ollamaModelsDir: path.join(homeDir, '.ollama', 'models'),
+    ollamaContextAuto: true,
+    ollamaContextLength: 16384,
     pythonPath: path.join(homeDir, '.cache', 'lime', 'whisper-venv', 'Scripts', 'python.exe'),
     customInstructions: [],
     writingStyles: {

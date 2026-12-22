@@ -674,8 +674,27 @@ export function MeetingsView({
                   </button>
                 </div>
               ) : selected.status === 'error' && detailTab !== 'notes' ? (
-                <div className="p-4 rounded-[14px] bg-red-500/10 border border-red-500/25 text-[12.5px] max-w-xl">
-                  {selected.errorMessage}
+                <div className="p-4 rounded-[14px] bg-red-500/10 border border-red-500/25 text-[12.5px] max-w-xl space-y-3">
+                  <div className="break-words">{selected.errorMessage}</div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selected.transcriptMdPath) {
+                          void window.lime.rewriteMeetingSummary(
+                            selected.id,
+                            selected.summaryModel || settings.notesModel || settings.chatModel
+                          );
+                        } else {
+                          void window.lime.reprocessMeeting(selected.id);
+                        }
+                      }}
+                      className="h-8 px-4 rounded-full bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] text-[12px] font-medium inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {selected.transcriptMdPath ? 'Retry Summary' : 'Retry Processing'}
+                    </button>
+                  </div>
                 </div>
               ) : detailTab === 'summary' ? (
                 <div className="lime-prose max-w-[740px] select-text">

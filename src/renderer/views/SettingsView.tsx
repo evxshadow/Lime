@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { LimeSettings } from '../../shared/types';
+import type { GpuSystemStatus, LimeSettings } from '../../shared/types';
+import {
+  CONTEXT_SLIDER_STOPS,
+  formatCtxTokens,
+  parseModelSizeB,
+  resolveRecommendedContextLength,
+} from '../../shared/contextWindow';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { WhatsAppView } from './WhatsAppView';
 
@@ -9,6 +15,7 @@ export type SettingsTab = 'general' | 'models' | 'storage' | 'whatsapp';
 interface SettingsViewProps {
   settings: LimeSettings;
   models: string[];
+  gpuStatus?: GpuSystemStatus | null;
   activeTab: SettingsTab;
   onSelectTab: (tab: SettingsTab) => void;
   onUpdateSettings: (patch: Partial<LimeSettings>) => void;
@@ -102,6 +109,7 @@ function HotkeyRecorder({
 export function SettingsView({
   settings,
   models,
+  gpuStatus,
   activeTab,
   onSelectTab,
   onUpdateSettings,
@@ -377,6 +385,103 @@ export function SettingsView({
                   ariaLabel="ComfyUI safety guard"
                 />
               </SettingRow>
+
+              {(() => {
+                const totalVramMib = (gpuStatus?.gpus ?? []).reduce((s, g) => s + (g.totalMib || 0), 0);
+                const vramGbLabel = totalVramMib > 0 ? `${(totalVramMib / 1024).toFixed(0)} GB GPU` : 'Auto GPU';
+                const activeNotesModel = settings.notesModel || settings.chatModel;
+                const recCtx = resolveRecommendedContextLength(activeNotesModel, totalVramMib, {
+                  ollamaContextAuto: true,
+                  ollamaContextLength: settings.ollamaContextLength,
+                });
+                const activeCtx = settings.ollamaContextAuto
+                  ? recCtx
+                  : resolveRecommendedContextLength(activeNotesModel, totalVramMib, settings);
+                const sliderIdx = (() => {
+                  let best = 0;
+                  let bestDiff = Infinity;
+                  CONTEXT_SLIDER_STOPS.forEach((v, i) => {
+                    const diff = Math.abs(v - activeCtx);
+                    if (diff < bestDiff) {
+                      bestDiff = diff;
+                      best = i;
+                    }
+                  });
+                  return best;
+                })();
+                const modelB = parseModelSizeB(activeNotesModel);
+                const highRisk = !settings.ollamaContextAuto && totalVramMib > 0 && totalVramMib / 1024 < 24 && modelB >= 24 && activeCtx >= 32768;
+
+                return (
+                  <div className="px-5 py-4 space-y-3">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-[var(--lime-text)]">Context window</div>
+                        <div className="text-[12px] text-[var(--lime-text-muted)] mt-0.5">
+                          {settings.ollamaContextAuto
+                            ? `Recommended: ${formatCtxTokens(recCtx)} tokens for ${activeNotesModel} (${vramGbLabel}). Long meetings auto-chunk.`
+                            : `Custom: ${formatCtxTokens(activeCtx)} tokens (${activeCtx.toLocaleString()}). Long meetings auto-chunk beyond this limit.`}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ ollamaContextAuto: true, ollamaContextLength: recCtx })}
+                          className={`h-7 px-3 rounded-full text-[11.5px] font-medium border transition cursor-pointer ${
+                            settings.ollamaContextAuto
+                              ? 'bg-[var(--lime-active-nav)] text-[var(--lime-active-nav-text)] border-transparent'
+                              : 'bg-[var(--lime-surface)] text-[var(--lime-text-secondary)] border-[var(--lime-border)] hover:text-[var(--lime-text)]'
+                          }`}
+                        >
+                          Auto (Recommended)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ ollamaContextAuto: false, ollamaContextLength: activeCtx })}
+                          className={`h-7 px-3 rounded-full text-[11.5px] font-medium border transition cursor-pointer ${
+                            !settings.ollamaContextAuto
+                              ? 'bg-[var(--lime-primary-bg)] text-[var(--lime-primary-text)] border-transparent'
+                              : 'bg-[var(--lime-surface)] text-[var(--lime-text-secondary)] border-[var(--lime-border)] hover:text-[var(--lime-text)]'
+                          }`}
+                        >
+                          Custom
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={0}
+                        max={CONTEXT_SLIDER_STOPS.length - 1}
+                        step={1}
+                        value={sliderIdx}
+                        onChange={(e) => {
+                          const nextTokens = CONTEXT_SLIDER_STOPS[Number(e.target.value)] ?? recCtx;
+                          onUpdateSettings({ ollamaContextAuto: false, ollamaContextLength: nextTokens });
+                        }}
+                        className="flex-1 accent-[#84cc16] cursor-pointer"
+                        aria-label="Ollama context window tokens"
+                      />
+                      <span className="w-16 text-right font-mono text-[12px] font-semibold text-[var(--lime-text)]">
+                        {formatCtxTokens(activeCtx)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between font-mono text-[10px] text-[var(--lime-text-muted)] pr-[76px]">
+                      {CONTEXT_SLIDER_STOPS.map((stop) => (
+                        <span key={stop}>{formatCtxTokens(stop)}</span>
+                      ))}
+                    </div>
+
+                    {highRisk && (
+                      <div className="text-[11.5px] rounded-[10px] bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-amber-700 dark:text-amber-300">
+                        {formatCtxTokens(activeCtx)} on {activeNotesModel} may spill VRAM into system RAM on {vramGbLabel} (slower). Recommended: {formatCtxTokens(recCtx)}.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </CardGroup>
 
             <CardGroup title="Local Models">

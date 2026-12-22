@@ -13,7 +13,9 @@ import {
   buildPersonalizationSystemBlock,
   parseMeetingNotesOutput,
   resolveWritingStyleCategory,
+  splitTranscriptIntoChunks,
 } from '../src/main/services/ollamaService';
+import { resolveRecommendedContextLength } from '../src/shared/contextWindow';
 import {
   parseDurationFromMarkdown,
   renameMeetingFolderForTitle,
@@ -647,5 +649,100 @@ describe('Lime v2.2 Polish (Duration Fallback & Folder Rename)', () => {
     expect(noop.folderPath).toBe(renamed.folderPath);
     expect(noop.slug).toBe(renamed.slug);
     expect(fs.existsSync(collisionFolder)).toBe(true);
+  });
+});
+
+describe('Lime v2.3 Context Window Sizing & Map-Reduce Chunking', () => {
+  it('computes recommended num_ctx per model size and GPU VRAM and clamps manual values', () => {
+    // Dual RTX 3080 (20,480 MiB total)
+    expect(
+      resolveRecommendedContextLength('qwen3.8:27b', 20480, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 8192,
+      })
+    ).toBe(16384);
+    expect(
+      resolveRecommendedContextLength('qwen3-vl:30b-a3b-instruct-q4_K_M', 20480, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 8192,
+      })
+    ).toBe(12288);
+    expect(
+      resolveRecommendedContextLength('qwen2.5:14b', 20480, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 8192,
+      })
+    ).toBe(32768);
+    expect(
+      resolveRecommendedContextLength('qwen3:8b', 20480, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 8192,
+      })
+    ).toBe(32768);
+
+    // Single GPU (12 GB)
+    expect(
+      resolveRecommendedContextLength('qwen2.5:14b', 12288, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 16384,
+      })
+    ).toBe(8192);
+    expect(
+      resolveRecommendedContextLength('qwen3:8b', 12288, {
+        ollamaContextAuto: true,
+        ollamaContextLength: 16384,
+      })
+    ).toBe(16384);
+
+    // Manual override clamps to [4096, 131072]
+    expect(
+      resolveRecommendedContextLength('qwen3.8:27b', 20480, {
+        ollamaContextAuto: false,
+        ollamaContextLength: 2048,
+      })
+    ).toBe(4096);
+    expect(
+      resolveRecommendedContextLength('qwen3.8:27b', 20480, {
+        ollamaContextAuto: false,
+        ollamaContextLength: 262144,
+      })
+    ).toBe(131072);
+    expect(
+      resolveRecommendedContextLength('qwen3.8:27b', 20480, {
+        ollamaContextAuto: false,
+        ollamaContextLength: 24576,
+      })
+    ).toBe(24576);
+  });
+
+  it('splits oversized transcripts on line boundaries with overlap without dropping lines', () => {
+    const lines = Array.from({ length: 120 }, (_, i) => `**SPEAKER_${i % 2 === 0 ? '00' : '01'}** [00:${String(i % 60).padStart(2, '0')}] Line ${i} with concrete architecture notes.`);
+    const transcript = lines.join('\n');
+    const chunks = splitTranscriptIntoChunks(transcript, 1200, 200);
+    expect(chunks.length).toBeGreaterThan(4);
+    for (const c of chunks) {
+      expect(c.length).toBeLessThanOrEqual(1200);
+    }
+    // Every single line from start to end must appear in at least one chunk
+    for (const line of lines) {
+      expect(chunks.some((c) => c.includes(line))).toBe(true);
+    }
+    // Short transcript returns single chunk untouched
+    expect(splitTranscriptIntoChunks('short text', 1200, 200)).toEqual(['short text']);
+  });
+
+  it('persists ollamaContextAuto and ollamaContextLength defaults in LimeStore', () => {
+    const dir = makeTempDir('lime-ctx-store-');
+    const store = new LimeStore(path.join(dir, 'lime.db'), dir);
+    try {
+      const defaults = store.getSettings();
+      expect(defaults.ollamaContextAuto).toBe(true);
+      expect(defaults.ollamaContextLength).toBe(16384);
+      const updated = store.updateSettings({ ollamaContextAuto: false, ollamaContextLength: 24576 });
+      expect(updated.ollamaContextAuto).toBe(false);
+      expect(updated.ollamaContextLength).toBe(24576);
+    } finally {
+      store.close();
+    }
   });
 });

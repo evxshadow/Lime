@@ -6,7 +6,7 @@
 
 **100% Local GPU Voice Dictation, Screen-Aware Ask AI, and Dual-GPU Meeting Notes for Windows.**
 
-[![Latest Release](https://img.shields.io/badge/release-v2.2.0-d4f56e?style=flat-square&labelColor=18191c)](https://github.com/evxshadow/Lime/releases/tag/v2.2.0)
+[![Latest Release](https://img.shields.io/badge/release-v2.3.0-d4f56e?style=flat-square&labelColor=18191c)](https://github.com/evxshadow/Lime/releases/tag/v2.3.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-2a2b30?style=flat-square&labelColor=18191c)](https://github.com/evxshadow/Lime/releases)
 [![Inference](https://img.shields.io/badge/inference-100%25%20Local%20CUDA-2a2b30?style=flat-square&labelColor=18191c)](#architecture)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2a2b30?style=flat-square&labelColor=18191c)](LICENSE)
@@ -120,6 +120,7 @@ Installer artifacts output to `release/Lime Setup <version>.exe` and unpacked bi
 
 | Version | Release Highlights | Tag |
 | :--- | :--- | :---: |
+| **v2.3.0** | GPU-aware **Context Window Slider** (`Auto (Recommended)` + `4K → 64K` custom override), explicit `num_ctx` & `OLLAMA_CONTEXT_LENGTH` injection, **Map-Reduce hierarchical chunking** for arbitrarily long meetings (zero silent middle truncation), and one-click **Retry Summary** recovery on failed meetings. | [`v2.3.0`](https://github.com/evxshadow/Lime/releases/tag/v2.3.0) |
 | **v2.2.0** | Auto-title chronological folder & file renaming on disk, vibrant lime accents in Dark mode, high-visibility yellow `PROCESSING` badge, decimal/timestamp fallback duration parser, and zero-PII showcase documentation. | [`v2.2.0`](https://github.com/evxshadow/Lime/releases/tag/v2.2.0) |
 | **v2.1.0** | Sparkling Glass Light hero & Dark Glass hero art, elevated slate Dark surfaces, browse pickers for Ollama/Python paths, faster `1.5s` call detection, model rewrite confirmation + `AbortController` cancel, and `<360 ms` tap-latch pill. | [`v2.1.0`](https://github.com/evxshadow/Lime/releases/tag/v2.1.0) |
 | **v2.0.0** | Editorial Light canvas redesign, collapsible 4-item sidebar, single-canvas Meetings workspace with diarized turns and speaker editor, Personalization rooms with drag-and-drop app mapping, and non-destructive archiving. | [`v2.0.0`](https://github.com/evxshadow/Lime/releases/tag/v2.0.0) |
